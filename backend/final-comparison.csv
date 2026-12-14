@@ -1,0 +1,9 @@
+﻿period,strategy,decision_panels,matched_panels,observed_start_shortages,outside_shortages,observed_zero_bike,observed_zero_dock,zero_bike,zero_dock,deployments,bikes,small,third_stops,minutes,metres,problems_addressed,prospective_completions,donor_zero_created,donor_below_floor_worsened,created_zero_dock,clipped_endpoint_adjustments,hold,review,on_deployment,off_duty,combined,bikes_per_deployment,small_pct,problems_per_deployment,coverage_utilisation_pct
+development,observed_reference,6868,4114,3435,1615,1391,810,1391,810,0,0,0,0,0,0,0,0,0,0,0,0,3070,0,0,3798,2201,,,,0.0
+development,live_count,6868,4114,3435,1615,1391,810,1281,779,799,1339,799,0,19767.28,1434733.3,875,430,15,22,8,28,1034,0,1237,3798,2060,1.68,100.0,1.1,34.32
+development,resource,6868,4114,3435,1615,1391,810,1316,784,530,1629,5,18,14399.14,865515.8,580,285,16,21,7,26,1376,337,827,3798,2100,3.07,0.94,1.09,25.0
+development,simplified,6868,4114,3435,1615,1391,810,1319,789,532,1532,61,0,14128.45,858339.8,564,287,19,25,5,26,1505,216,817,3798,2108,2.88,11.47,1.06,24.53
+retrospective,observed_reference,2777,2028,1367,610,772,291,772,291,0,0,0,0,0,0,0,0,0,0,0,0,1147,0,0,1630,1063,,,,0.0
+retrospective,live_count,2777,2028,1367,610,772,291,727,279,269,461,269,0,6621.92,477111.2,307,170,7,13,4,10,435,0,443,1630,1006,1.71,100.0,1.14,44.5
+retrospective,resource,2777,2028,1367,610,772,291,738,274,195,607,3,12,5357.73,334156.0,223,124,6,11,0,8,500,96,356,1630,1012,3.11,1.54,1.14,36.01
+retrospective,simplified,2777,2028,1367,610,772,291,739,277,201,574,26,0,5324.39,331108.2,217,127,7,11,1,9,541,53,352,1630,1016,2.86,12.94,1.08,35.78

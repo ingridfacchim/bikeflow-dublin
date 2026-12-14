@@ -1,0 +1,5 @@
+{
+  "STATIONS": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQMhQ_tuhLsDw_95jDDqJ0DDv2PGZG7AzXTC15wcX88kjyu8PUR_XULXeO_lwdVyxhohVpbv9jgXX8O/pub?gid=1556384185&single=true&output=csv",
+  "CONTROLS": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQMhQ_tuhLsDw_95jDDqJ0DDv2PGZG7AzXTC15wcX88kjyu8PUR_XULXeO_lwdVyxhohVpbv9jgXX8O/pub?gid=301495298&single=true&output=csv",
+  "ROUTES": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQMhQ_tuhLsDw_95jDDqJ0DDv2PGZG7AzXTC15wcX88kjyu8PUR_XULXeO_lwdVyxhohVpbv9jgXX8O/pub?gid=1509098394&single=true&output=csv"
+}

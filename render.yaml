@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: bikeflow-dublin
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -B server.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.16
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: BIKEFLOW_ALLOWED_ORIGINS
+        sync: false
+      - key: BIKEFLOW_AI_RPM
+        value: "6"
+      - key: BIKEFLOW_AI_DAILY_LIMIT
+        value: "80"
+      - key: BIKEFLOW_STATE_DB
+        value: /tmp/bikeflow-state.sqlite3
+      - key: BIKEFLOW_QUOTA_DB
+        value: /tmp/bikeflow-quota.sqlite3
