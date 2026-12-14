@@ -1,77 +1,38 @@
-﻿# BikeFlow Dublin deployment
+# BikeFlow Dublin
 
-The first action is to sign in to a GitHub Free account and create an empty
-public repository named bikeflow-dublin, or identify an existing empty public
-repository you want to use. Leave Pages off for now. Share only the repository
-URL when it is ready. This package contains no credential and has no Git
-history. The approved local build has been archived separately.
+BikeFlow Dublin helps the academic pilot's operations team decide when and
+where to redistribute bikes among six Dublin Docklands stations. It combines
+live Dublinbikes station reports from Smart Dublin with verified historical
+availability summaries and the resources configured in Google Sheets.
 
-## Structure
+## What it does
 
-- docs/index.html is the static dashboard. docs/.nojekyll keeps this a static
-  branch deployment without a Jekyll build.
-- backend/ contains the approved Python decision engine, the Gemini adapter,
-  the API server and the published Google Sheet feed URLs.
-- backend/history.csv and backend/risk.csv hold verified historical summaries.
-  backend/final-comparison.csv supports the existing strategy question. The
-  raw historical archive, analysis outputs and SQLite files are excluded.
-- render.yaml is an optional Blueprint for one Render Free Python web service.
-  The service builds and runs from backend/. No datastore is provisioned.
+- Shows bike and dock availability, report freshness and nearby stations on
+  a dashboard with an interactive map.
+- Recommends a transfer, identifies a planning opportunity, or explains why
+  the crew should wait. Proposed moves show the quantity, duration, and
+  expected station counts.
+- Answers questions about station conditions, recurring shortages, and the
+  trade-offs observed in the historical replay.
+- Lets the pilot team try hypothetical changes using Scenario testing and
+  the two rehearsal fields in Pilot Controls.
 
-## Deployment sequence after the repository is ready
+Python calculates availability, historical comparisons, and feasible moves.
+Gemini selects and explains verified evidence. The dashboard can still show
+the deterministic decision and historical evidence if Gemini is unavailable.
+The pilot supervisor verifies access and approves any dispatch. Loading
+access is assumed for modelling purposes and readiness varies by station.
 
-1. Add only the files in this deployment folder to the GitHub repository
-   and push main after checking the staged files again. Leave GitHub Pages
-   disabled while setting up the backend. Do not upload the local backup.
-2. Sign in to Render and authorise GitHub access for this repository. Create
-   a single Free Python web service. Use backend as the Root Directory,
-   python -m pip install -r requirements.txt as the build command,
-   python -B server.py as the start command, and /health as the health check.
-   Set PYTHON_VERSION to 3.13.16. Use the other non-secret values in
-   render.yaml. You can apply that Blueprint instead of entering the same
-   settings manually. Choose Free and leave billing inactive.
-3. In Render's Environment settings, enter your existing Gemini key as
-   GEMINI_API_KEY. Enter the key only in Render's secret field. Set
-   BIKEFLOW_ALLOWED_ORIGINS to your exact Pages origin, for example
-   https://your-user.github.io. The origin excludes the repository path
-   and trailing slash. The lecturer never needs to enter an API key.
-4. Copy the new HTTPS Render service base URL into the bikeflow-api meta
-   element in docs/index.html. That address is public and contains no key.
-   Push the updated public address. In the GitHub repository, use Settings,
-   Pages, Deploy from a branch, main, /docs. The project URL is normally
-   https://your-user.github.io/bikeflow-dublin/.
-5. Open the public Pages URL from another device. Confirm the wake message
-   if Render has been idle. Check that the dashboard loads six stations, a
-   supported question returns AI connected, one historical question shows
-   its denominator, a follow-up retains context, New Conversation clears
-   it, and both scenario switches affect only a labelled rehearsal. Restore
-   any test inputs. A known-safe fallback test can be done without changing
-   the public service by launching the local backend without a Gemini key.
-6. For key rotation, replace GEMINI_API_KEY in Render, redeploy and verify a
-   supported question before revoking the old key in Google AI Studio. Keep
-   the existing shared Sheet and its three published feeds accessible.
+## Project structure
 
-## Hosting behaviour
+- [Dashboard](docs/index.html) is the static GitHub Pages frontend.
+- [Backend](backend/) contains the Python service, policy and verified summary
+  files used by the assistant.
+- [Pilot Controls](https://docs.google.com/spreadsheets/d/1zPFEAQdEJ2LEX3vcwJ9_5ew1iReKwnTR2I-jXhS7BWQ/edit)
+  provides the published station, resource and route inputs.
+- [Smart Dublin Dublinbikes API](https://data.smartdublin.ie/dataset/dublinbikes-api)
+  provides current station data.
 
-Render supplies PORT. The app binds to 0.0.0.0 on Render and loopback during
-local development. CORS allows the configured HTTPS Pages origin. A request
-from an unrelated website is denied and the API also retains its rate,
-size and concurrency limits. A Pages visit requests /health and shows a
-wake message while waiting for the free instance. Chat sends one POST after
-the health check succeeds. There is no background keep-alive.
-
-Render Free usually sleeps after 15 idle minutes and can take about a minute
-to wake. Its filesystem is ephemeral. A restart can clear observation
-persistence, signed conversation context and app quota counters. Historical
-CSV assets remain in the deployed revision. The engine still fetches the
-published Sheet and Smart Dublin at each question, clearly handles absent
-observation history, and retains deterministic fallback when Gemini is
-unavailable. The provider quota is the shared backstop across applications.
-
-The frontend and API are prepared and locally verified. Account-specific
-Render deployment, the final Pages origin, and cross-device public
-verification follow after the repository is created.
-
-[GitHub Pages branch settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-| [Render Free limits](https://render.com/docs/free)
-| [Render environment settings](https://render.com/docs/configure-environment-variables)
+This is a Big Data and AI in Business pilot project at National College of
+Ireland. Its rollout, configuration and verification steps are in the
+[deployment guide](DEPLOYMENT.md).
