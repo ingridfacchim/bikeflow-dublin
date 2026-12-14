@@ -15,7 +15,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: BIKEFLOW_ALLOWED_ORIGINS
-        sync: false
+        value: https://ingridfacchim.github.io
       - key: BIKEFLOW_AI_RPM
         value: "6"
       - key: BIKEFLOW_AI_DAILY_LIMIT

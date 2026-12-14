@@ -27,13 +27,13 @@
 3. In Render's Environment settings, enter your existing Gemini key as
    GEMINI_API_KEY. Enter the key only in Render's secret field. Set
    BIKEFLOW_ALLOWED_ORIGINS to your exact Pages origin, for example
-   https://your-user.github.io. The origin excludes the repository path
+   https://ingridfacchim.github.io. The origin excludes the repository path
    and trailing slash. The lecturer never needs to enter an API key.
 4. Copy the new HTTPS Render service base URL into the bikeflow-api meta
    element in docs/index.html. That address is public and contains no key.
    Push the updated public address. In the GitHub repository, use Settings,
    Pages, Deploy from a branch, main, /docs. The project URL is normally
-   https://your-user.github.io/bikeflow-dublin/.
+   https://ingridfacchim.github.io/bikeflow-dublin/.
 5. Open the public Pages URL from another device. Confirm the wake message
    if Render has been idle. Check that the dashboard loads six stations, a
    supported question returns AI connected, one historical question shows
