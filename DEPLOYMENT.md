@@ -69,3 +69,15 @@ verification follow after the repository is created.
 [GitHub Pages branch settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 | [Render Free limits](https://render.com/docs/free)
 | [Render environment settings](https://render.com/docs/configure-environment-variables)
+
+## 15 December 2026 pilot policy update
+
+The Head of Operations retains final authority to accept, reject or modify
+operational recommendations and investment advice. BikeFlow identifies feasible
+interventions separately from whether the crew can act, and records no
+authorisations or deployments. See [Decision Policy](DECISION-POLICY.md).
+
+The daily 09:00–17:00 Dublin schedule is a management choice. The Sheet stores
+two adjacent four-hour windows with continuous coverage at 13:00. The saved
+historical replay keeps the original weekday 07:00–11:00 and 16:00–20:00 windows
+and weekend 09:00–17:00 coverage. Its original results and assumptions apply.

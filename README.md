@@ -20,7 +20,7 @@ availability summaries and the resources configured in Google Sheets.
 Python calculates availability, historical comparisons, and feasible moves.
 Gemini selects and explains verified evidence. The dashboard can still show
 the deterministic decision and historical evidence if Gemini is unavailable.
-The pilot supervisor verifies access and approves any dispatch. Loading
+The Head of Operations retains final decision-making authority and approves any dispatch. Loading
 access is assumed for modelling purposes and readiness varies by station.
 
 ## Project structure
@@ -35,4 +35,4 @@ access is assumed for modelling purposes and readiness varies by station.
 
 This is a Big Data and AI in Business pilot project at National College of
 Ireland. Its rollout, configuration and verification steps are in the
-[deployment guide](DEPLOYMENT.md).
+[deployment guide](DEPLOYMENT.md). See the [decision policy](DECISION-POLICY.md) for pilot governance and how to interpret recommendations.

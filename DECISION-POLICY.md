@@ -1,0 +1,41 @@
+# BikeFlow Dublin decision policy
+
+BikeFlow provides evidence-based recommendations. Final decisions and
+operational authorisation remain with the Head of Operations. They may accept,
+reject or modify operational and strategic recommendations. The system never
+authorises, schedules or records a deployment as executed. Crew availability
+is an input to execution planning.
+
+## Operational recommendations
+
+Current station reports, operating status and source freshness determine
+eligibility. Python checks the crew and route context, van and station limits,
+protected inventories, shortages and persistence under the approved rules.
+Historical estimates inform priority and prevention. No missing observations
+are inferred. Scenario testing uses the existing two Sheet overrides and
+labels the result as simulated.
+
+Evaluate beneficial transfers even outside operating hours and when the team
+is on break, off duty or already deployed. When a move is feasible, report
+the proposed stops, quantity, selection reason, constraints and expected
+counts. A planning recommendation identifies the execution restriction and
+requires fresh counts and loading checks before requesting approval. Do not
+create overlapping assignments. An estimate extending beyond the pilot window
+requires explicit Head of Operations approval. Hold when there is no justified
+or feasible move. Use Review required when essential evidence or safety checks
+prevent a reliable recommendation. Loading permissions remain unverified
+where indicated.
+
+Management selected daily coverage from 09:00 to 17:00 Dublin time, using
+adjacent configurable windows 09:00–13:00 and 13:00–17:00. They are continuous
+at 13:00. From 17:00, valid interventions appear as planning recommendations.
+
+## Strategic advice
+
+Compare observed zero-bike and zero-dock rates using comparable verified June
+samples and valid-hour denominators across the six stations. Investigate
+recurring shortages alongside redistribution timing and physical capacity.
+Availability observations alone do not establish causes or justify a purchase,
+expansion or additional staff. Investments remain decisions for the Head of
+Operations. Gemini selects and interprets bounded verified evidence. Python
+owns numerical comparisons and the fallback applies the same governance.

@@ -209,22 +209,20 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
     move,details,blocked=evaluate(conf,rows,routes,risk,budget,constraints,planning=planning)
     any_ready=any(r['ready'] for r in rows.values())
     any_action=any(any(x.get('tier') is not None for x in d) for d in details.values())
-    active=any(conf['high_risk_threshold']>=n for r in rows.values() for n in r['counts'] if n is not None)
     operational_review=conf['evaluation_mode']=='operational' and any(
         r['access_status']!='verified' for r in rows.values())
     overrun=max(0,move['minutes']-scheduled_minutes) if move and scheduled_minutes else 0
+    safety_review=blocked or not any_ready or operational_review or constraints.get('donor_protection') or any(
+        not row['ready'] for row in rows.values())
     outcome=('Planning recommendation' if move and planning else
              'Overrun approval required' if move and overrun else
-             'Recommend deployment' if move else 'Review required' if
-             blocked or not any_ready or operational_review or any(r['warnings'] and not r['ready'] for r in rows.values()) else
-             'Hold' if planning or conf['max_stops']<2 else
-             'Monitor' if active or any_action else 'Hold')
-    if outcome=='Monitor' and 'minimum_minutes' in constraints:
-        outcome='Hold'
+             'Deployment recommended' if move else 'Review required' if safety_review else 'Hold')
     payload.update(outcome=outcome,mode=conf['evaluation_mode'],crew_status=conf['crew_status'],
                    remaining_minutes=round(scheduled_minutes,1),within_schedule=bool(scheduled_minutes),
                    decision_horizon_minutes=budget,planning_only=planning,
-                   stations=rows,details=details,move=move)
+                   execution_status=('restricted' if move and planning else
+                                     'approval_required' if move else 'no_feasible_recommendation'),
+                   intervention_justified=any_action,stations=rows,details=details,move=move)
     attention=[]
     for sid,row in rows.items():
         concerns=[]
@@ -258,12 +256,12 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
                 status=conf['crew_status'].replace('_',' ')
                 reasons.append(f'The crew is {status}.')
             payload['next_action']=' '.join(reasons+[
-                'Planning only. Recheck once the crew is scheduled and available. Before approval, refresh both counts and confirm loading access at both stops.'])
+                'Planning only. When the crew is next available within operating hours, refresh both counts and confirm loading access at both stops before seeking approval from the Head of Operations.'])
         elif overrun:
             payload['next_action']=('Refresh bike and dock counts at both stops, confirm loading access for the extended period, '
-                                    'and obtain explicit supervisor approval for the overrun before dispatch.')
+                                    'and obtain explicit approval from the Head of Operations for the overrun before dispatch.')
         else:
-            payload['next_action']='Before approving the move, verify fresh bike and dock counts, loading access at both stops, and crew availability.'
+            payload['next_action']='The Head of Operations may approve, modify or reject this proposal after checking fresh bike and dock counts, loading access and crew availability.'
         move['access_evidence']=[
             dict(station=rows[sid]['name'],status=rows[sid]['access_status'],
                  loading_point=stations[sid]['loading_point'])
@@ -274,9 +272,6 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         a,b,n=move['pickup'],move['delivery'],move['bikes']
         move['after']={a:(rows[a]['counts'][0]-n,rows[a]['counts'][1]+n),
                        b:(rows[b]['counts'][0]+n,rows[b]['counts'][1]-n)}
-    elif conf['crew_status']!='available':
-        status=conf['crew_status'].replace('_',' ')
-        payload['next_action']=f'The crew is {status}. Check again when the crew is available.'
     elif conf['max_stops']<2:
         payload['next_action']='A transfer needs two stops. Confirm the stop limit in Pilot controls.'
     elif 'minimum_minutes' in constraints:
@@ -296,13 +291,16 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         payload['next_action']='Check excluded stations for stale reports or restrictions shown in the station table, then refresh.'
     elif any_action:
         payload['next_action']='The available transfers did not meet the service improvement checks. Monitor the affected stations and refresh when counts change.'
-    elif active or attention:
+    elif attention:
         payload['next_action']='Monitor these stations and refresh when their availability changes.'
 
     else:
         payload['next_action']='Keep the crew available and check again when station availability drops.'
+    if not move and not crew_available:
+        status=conf['crew_status'].replace('_',' ')
+        payload['next_action']+=f' The crew is {status}.'
     if not move and not scheduled_minutes:
-        payload['next_action']='The crew is not scheduled now. '+payload['next_action']
+        payload['next_action']+=' The crew is outside pilot hours.'
     if kind=='station':
         payload['selected_station']=station if station in stations else ''
         if station not in stations:
@@ -332,11 +330,11 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
     elif kind=='coverage':
         payload['strategy_evidence']=[r for r in read_csv('final-comparison.csv')
                                       if r['strategy']=='observed_reference']
-        payload['explanation']='Management selected weekday commuter coverage and the weekend evidence-based window. '
+        payload['explanation']='Current pilot schedule selected by management (Dublin local time). '
         for group in ('weekday','weekend'):
             display=', '.join(f'{a//60:02d}:{a%60:02d}–{b//60:02d}:{b%60:02d}' for a,b in conf[group])
             payload['explanation']+=f'{group.title()}: {display}. '
-        payload['explanation']+='The table shows observed shortages within the replay windows.'
+        payload['explanation']+='The archived replay used its original coverage windows; these figures were not recalculated for the new schedule.'
     elif kind=='risk':
         payload['historical_risk_groups']=[r for r in read_csv('risk.csv') if
                                             (not station or r['station_id']==station) and r['day_type']==day
