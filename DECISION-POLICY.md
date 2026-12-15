@@ -39,3 +39,14 @@ Availability observations alone do not establish causes or justify a purchase,
 expansion or additional staff. Investments remain decisions for the Head of
 Operations. Gemini selects and interprets bounded verified evidence. Python
 owns numerical comparisons and the fallback applies the same governance.
+
+## Station improvement evidence
+
+General station investment questions rank candidates by observed shortage
+frequency across the six stations. The historical answer also shows how
+often the leading service shortage recurred and its longest run of consecutive
+hourly checks. The figures come from 1 to 16 June 2024, 2025 and 2026 between
+07:00 and 19:00 Dublin time. Missing reports and day boundaries break a run.
+The duration between checks is unknown. Use these findings to decide which
+station merits investigation. Trip volumes, the cause of the shortages and
+the effect of an investment require separate evidence.

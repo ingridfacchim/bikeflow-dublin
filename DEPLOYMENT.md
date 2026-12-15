@@ -81,3 +81,10 @@ The daily 09:00–17:00 Dublin schedule is a management choice. The Sheet stores
 two adjacent four-hour windows with continuous coverage at 13:00. The saved
 historical replay keeps the original weekday 07:00–11:00 and 16:00–20:00 windows
 and weekend 09:00–17:00 coverage. Its original results and assumptions apply.
+
+The station improvement answer uses backend/shortage-runs.csv, a small
+derived summary checked against history.csv. To reproduce it locally, run
+python analysis/build_shortage_runs.py PATH_TO_CLEANED_ARCHIVES from the
+repository root. The input folder must contain the three verified June
+cleaned archives named archive-2024-06.clean.csv.gz through
+archive-2026-06.clean.csv.gz. Keep these raw input files out of the deployment.

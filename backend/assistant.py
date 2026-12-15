@@ -145,15 +145,17 @@ def question_kind(question, previous, station='', shortcut=''):
         return 'unavailable',focus
     if previous.get('kind') in STRATEGIC and re.search(r'\b(evidence|figures|denominators|basis|why|support)\b',q) and re.search(r'\b(that|this|it|recommendation|finding)\b',q):
         return previous['kind'],''
-    strategic=bool(re.search(r'\b(invest\w*|expand\w*|expansion|add\w*|additional|more|capacity)\b',q))
+    strategic=bool(re.search(r'\b(invest\w*|expand\w*|expansion|add\w*|additional|more|capacity|upgrad\w*|improv\w*|hir(?:e|ing))\b',q))
     bikes=bool(re.search(r'\b(bikes?|bicycles?|fleet)\b',q))
     docks=bool(re.search(r'\bdock(?:s|ing)?\b',q))
     historical=bool(re.search(r'\b(history|historical\w*|june|202[456]|recurring)\b',q))
-    if strategic and re.search(r'\b(employees?|headcount|staffing|staff)\b',q):
+    if strategic and re.search(r'\b(employees?|headcount|staffing|staff|crew)\b',q):
         return 'staff_investment',''
     if re.search(r'\b(deteriorat\w*|worsen\w*|declin\w*)\b',q) or historical and 'over time' in q:
         return 'trend',''
-    if strategic and ((bikes or docks) or re.search(r'\b(expand\w*|expansion)\b',q)) and not re.search(r'\b(redistribut\w*|move|transfer|dispatch)\b',q):
+    station_improvement=bool(re.search(r'\b(stations?|sites?|locations?)\b',q) and re.search(
+        r'\b(invest\w*|improv\w*|upgrad\w*|capacity|infrastructure)\b',q))
+    if (station_improvement or strategic and (bikes or docks or re.search(r'\b(expand\w*|expansion)\b',q))) and not re.search(r'\b(redistribut\w*|move|transfer|dispatch)\b',q):
         return ('capacity_rank' if bikes==docks else 'dock_rank' if docks else 'bike_rank'),''
     if historical and re.search(r'\b(worst|fewest|most|rank\w*|recurring)\b',q):
         return ('combined_rank' if bikes==docks else 'dock_rank' if docks else 'bike_rank'),''
@@ -190,6 +192,11 @@ def question_kind(question, previous, station='', shortcut=''):
     if followup or q in {'can you help','help','what about that','what do you think','tell me more'}:
         return 'clarify',''
     return ('availability' if focus else 'unrelated'),focus
+
+
+def time_band_label(band):
+    hours=re.fullmatch(r'(\d{2})\D+(\d{2})',band)
+    return f'{hours[1]}:00 to {hours[2]}:00' if hours else band
 
 
 def evidence_cards(result, focus, question, previous):
@@ -243,11 +250,11 @@ def evidence_cards(result, focus, question, previous):
         ranked=sorted(((-hits/valid,band,hits,valid) for band,(hits,valid) in bands.items() if valid))
         if ranked:
             _,band,hits,valid=ranked[0]
-            cards['history_peak']=(f"Across the matching June samples, {band} Dublin time had the highest observed "
-                                   f"shortage rate in the compared bands: {100*hits/valid:.1f} per 100 valid station hours "
-                                   f"({hits} shortage readings across {valid} valid station hours).")
+            cards['history_peak']=(f"Shortages were most frequent from {time_band_label(band)} Dublin local time "
+                                   f"in the June samples: {100*hits/valid:.1f} per 100 valid station hours "
+                                   f"({hits} shortage readings across {valid:,} valid station hours).")
     for i,r in enumerate(history[:36]):
-        cards[f'history_{i}']=(f"June {r['year']}, {names(r['station_id'])}, {r['day_type']}, {r['time_band']}: "
+        cards[f'history_{i}']=(f"June {r['year']}, {names(r['station_id'])}, {r['day_type']}, {time_band_label(r['time_band'])}: "
              f"{r['zero_bike_hours']} zero-bike hours and {r['zero_dock_hours']} zero-dock hours out of {r['valid_hours']} valid hours.")
     for i,r in enumerate(result.get('shortage_ranking',[])[:12]):
         cards[f'rank_{i}']=f"{names(r['station'])}: {r['combined_rate']} shortages per 100 valid sampled June hours ({r['samples']} valid hours)."
@@ -367,32 +374,55 @@ def recurring_shortage(kind, question, stations):
     common=set.intersection(*(set(samples[sid]) for sid in stations)) if stations else set()
     if not common or len(stations)<2:
         return {'finding':f'There are not enough comparable valid reports to rank {service} shortages.'}
+    runs={(r['year'], r['station_id'], r['day_type']):r for r in read_csv('shortage-runs.csv')}
     scores=[]
     for sid,station in stations.items():
         groups=samples[sid]
         hits=sum(groups[period][0] for period in common)
         valid=sum(groups[period][1] for period in common)
         years=len({y for y,d in common if groups[y,d][0]>0})
-        scores.append((hits/valid,station['name'],hits,valid,years))
-    rate,name,hits,valid,years=max(scores)
+        episodes=[runs[y,sid,d] for y,d in common if (y,sid,d) in runs]
+        persistence={}
+        if len(episodes)==len(common):
+            for unit in ('bike','dock'):
+                days=sum(int(e[f'zero_{unit}_days']) for e in episodes)
+                longest=max(int(e[f'longest_zero_{unit}_run']) for e in episodes)
+                persistence[unit]=(days,longest)
+        scores.append((hits/valid,station['name'],hits,valid,years,persistence))
+    rate,name,hits,valid,years,persistence=max(scores,key=lambda score:score[:5])
     leaders=[name for score,name,*_ in scores if score==rate]
     if not hits:
         finding=f'None of the compared stations recorded a {service} shortage in these samples.'
     elif len(leaders)>1:
         finding=f"{', '.join(leaders)} tied at {100*rate:.1f} {service} shortage readings per 100 valid hours."
     else:
-        finding=f'{name} had the highest observed {service} shortage rate: {100*rate:.1f} per 100 valid hours ({hits} across {valid} valid hours).'
+        lead=(f'{name} is the first station I would investigate for improvements. It' if kind=='capacity_rank' else name)
+        finding=f'{lead} had the highest observed {service} shortage rate: {100*rate:.1f} per 100 valid hours ({hits} across {valid} valid hours).'
         if years>1:
             finding+=f' Shortages appeared in {years} sampled years.'
 
     periods=', '.join(f'{y} {d}' for y,d in sorted(common))
-    return {'finding':finding,'scope':f'Comparable Dublin-local samples from 1?16 June ({periods}). Rates use valid hourly observations; coverage varies.',
-            **{f'rank_{i}':f'{n}: {h} shortage readings / {v} valid hours ({r*100:.1f} per 100 hours).'
-               for i,(r,n,h,v,_) in enumerate(sorted(scores,reverse=True))}}
+    cards={'finding':finding,
+           'scope':f'{len(stations)} pilot stations, Dublin-local hourly readings from 07:00 to 19:00, 1 to 16 June ({periods}). Valid coverage varies.',
+           'persistence_method':'Runs count consecutive hourly checks. Normal readings, missing hours and day boundaries break a run. Conditions between checks are unknown.'}
+    units=('bike','dock') if field is None else ('dock',) if kind=='dock_rank' else ('bike',)
+    if hits and len(leaders)==1 and persistence:
+        unit=max(units,key=lambda label:persistence[label][1])
+        days,longest=persistence[unit]
+        if longest>=2:
+            label='no bikes' if unit=='bike' else 'no free docks'
+            cards['finding']+=f' It also recorded {label} on {days} sampled days, with up to {longest} consecutive hourly checks showing that shortage.'
+    for i,(r,label,h,n,_,runs_by_unit) in enumerate(sorted(scores,key=lambda score:score[:5],reverse=True)):
+        persistence_detail='; '.join(f'{unit} shortages on {days} sampled days, longest run {longest} hourly checks'
+                                    for unit,(days,longest) in runs_by_unit.items() if unit in units)
+        cards[f'rank_{i}']=f'{label}: {h} shortage readings / {n} valid hours ({r*100:.1f} per 100 hours).'
+        if persistence_detail:
+            cards[f'rank_{i}']+=' '+persistence_detail+'.'
+    return cards
 
 
 def strategic_evidence(kind, scope, stations):
-    limitation=('Investigate redistribution timing and station capacity before investing. These observed shortages '
+    limitation=('Availability counts measure service gaps. They cannot establish actual trip volumes. These observed shortages '
                 'do not show whether limited capacity or redistribution caused the problem, or whether permanent expansion or a larger fleet would solve it.')
     if kind=='staff_investment':
         return {'finding':'Review staffing if recurring shortages persist after redistribution and the current crew cannot cover verified work.',
@@ -426,15 +456,14 @@ def strategic_evidence(kind, scope, stations):
                  else 'No pilot station recorded a higher shortage rate in the latest comparable sample.')
         return {'finding':finding,'scope':f'{len(stations)} stations, 1–16 June {first} and {last}, Dublin local, {day or "weekdays and weekends"}.',
                 'limitation':'This comparison shows a change between two sampled periods. Causes and a sustained trend cannot be established.',**detail}
-    cards=recurring_shortage('combined_rank' if kind=='capacity_rank' else kind,scope,stations)
+    cards=recurring_shortage(kind,scope,stations)
     if kind in {'capacity_rank','combined_rank'}:
         dock=recurring_shortage('dock_rank',scope,stations)
         bike=recurring_shortage('bike_rank',scope,stations)
-        lead=cards['finding']+' That is a starting point for investigation if only one station can be reviewed. '
-        cards['finding']=lead+dock['finding']+' '+bike['finding']
         cards.update({f'{unit}_{k}':v for unit,part in [('dock',dock),('bike',bike)] for k,v in part.items() if k.startswith('rank_')})
     if 'scope' in cards:
-        cards['finding']+=' Based on comparable 1 to 16 June samples.'
+        periods=sorted(set(re.findall(r'\b202[456]\b',cards['scope'])))
+        cards['finding']+=' Based on comparable 1 to 16 June samples in '+', '.join(periods)+'.'
     cards['limitation']=limitation
     return cards
 
@@ -485,10 +514,9 @@ def reply(engine, request):
                  'bike_rank':'Compare recurring bicycle shortages.',
                  'dock_rank':'Compare recurring dock shortages.',
                  'trend':'Compare deterioration between historical periods.',
-                 'staff_investment':'Explore staffing investment.',
                  'clarify':'Meaning is unclear or no historical comparison is requested.'}
         chosen,_=choose_cards(question,intents,{}, {},key)
-        if len(chosen)==1 and chosen[0] in STRATEGIC:
+        if len(chosen)==1 and chosen[0] in intents.keys() & STRATEGIC:
             kind=chosen[0]
     cards=evidence_cards(result,focus,question,previous)
     if kind in HISTORY:
