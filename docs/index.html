@@ -77,7 +77,7 @@ function overview(data = {}) {
     : monitoredCount?'Coverage unavailable ? '+monitoredCount+' stations monitored':'Coverage unavailable';
   $('coverage-bikes').textContent=coverage;
   $('coverage-docks').textContent=coverage;
-  $('coverage-attention').textContent=complete?'Shortages and reports to review':rows.length?'Includes stations that need a data check':'Station status unavailable';
+  $('coverage-attention').textContent=complete?(data.rehearsal?'Scenario shortages and reports to review':'Shortages and reports to review'):rows.length?'Includes stations that need a data check':'Station status unavailable';
   $('source-indicator').dataset.state=complete?'live':rows.length&&fresh.length?'partial':'offline';
   $('source-status').textContent=complete?'Live data available':rows.length&&fresh.length?'Live data partially available':'Live data unavailable';
   $('source-time').textContent=data.time?'Last checked '+localTime(data.time).join(' ')+' Dublin time':'';
@@ -105,7 +105,8 @@ function stationCards(data){
     const label=row?.name||names[id];
     const [tone,status]=condition(row,data.details?.[id]);
     const valid=row?.sample_valid&&row.customer_ready;
-    const counts=valid?row.observed:[null,null];
+    const simulated=data.rehearsal===true;
+    const counts=valid?(simulated?row.counts:row.observed):[null,null];
     const card=element('article','','card station-card');card.dataset.condition=tone;
     const top=element('div','','station-top'),title=element('div');
     title.append(element('h3',label),element('small','#'+id));
@@ -113,13 +114,14 @@ function stationCards(data){
     const metrics=element('div','','station-counts');
     counts.forEach((value,i)=>{
       const metric=element('div');
-      metric.append(icon(i?'dock':'bike'),element('strong',value??'—'),element('small',i?'Free docks':'Available bikes'));
+      const description=simulated?(i?'Scenario free docks':'Scenario bikes'):(i?'Free docks':'Available bikes');
+      metric.append(icon(i?'dock':'bike'),element('strong',String(value??'—')),element('small',description));
       metrics.append(metric);
     });
     const bar=element('div','','availability-bar');
     if (valid && counts[0]+counts[1]>0){
       const fill=element('span');fill.style.width=100*counts[0]/(counts[0]+counts[1])+'%';
-      bar.append(fill);bar.setAttribute('role','img');bar.setAttribute('aria-label',counts[0]+' bikes and '+counts[1]+' free docks');
+      bar.append(fill);bar.setAttribute('role','img');bar.setAttribute('aria-label',(simulated?'Scenario: ':'')+counts[0]+' bikes and '+counts[1]+' free docks');
     }
     const report=element('div','','station-report');
     if (Number.isFinite(row?.stamp)){
@@ -127,7 +129,15 @@ function stationCards(data){
       report.append(element('span',date),element('span',time),
         element('span',row.report_age>=0?'Updated '+row.report_age.toFixed(1)+' minutes ago':'Report age unavailable'));
     } else report.append(element('span','Report unavailable'));
-    card.append(top,metrics,bar,report);
+    card.append(top,metrics,bar);
+    if(simulated && row){
+      const applied=element('div','','station-report');
+      if(valid)applied.append(element('span',row.scenario?.bikes_override!=null
+        ?'Reported: '+row.observed[0]+' bikes, '+row.observed[1]+' free docks':'Using reported counts'));
+      if(row.scenario?.move_limit_override!=null)applied.append(element('span','Scenario move limit: '+row.limit));
+      card.append(applied);
+    }
+    card.append(report);
     return card;
   }));
 }
@@ -276,6 +286,7 @@ async function request(question,refresh=false){
   const timeout=setTimeout(()=>current.abort(),110000);
   const bubble=refresh?null:addBubble('Checking the evidence…');
   $('submit').disabled=true;
+  $('rehearsal').disabled=true;
   $('ai-status').textContent='Connecting';
   try{
     await waitForBackend(current.signal,bubble);
@@ -297,7 +308,7 @@ async function request(question,refresh=false){
     $('ai-status').textContent=error.message==='The deployment is waiting for its Render backend address.'?error.message:'Service unavailable or still starting';
     if(bubble)bubble.textContent=error.name==='AbortError'?'The service took too long. Try again shortly.':error.message;
     else updateDashboard({});
-  }finally{clearTimeout(timeout);if(controller===current)$('submit').disabled=false;}
+  }finally{clearTimeout(timeout);if(controller===current){$('submit').disabled=false;$('rehearsal').disabled=false;}}
 }
 function send(text){
   const question=text.trim();
@@ -316,8 +327,9 @@ $('rehearsal').addEventListener('change',()=>{
   const active=$('rehearsal').checked;
   $('scenario').dataset.active=active;
   $('scenario-state').textContent=active
-    ? 'Scenario testing active \u2014 recommendations may reflect simulated conditions.'
+    ? 'Scenario testing active. Check the applied counts and move limits below. Sheet updates can take a few minutes.'
     : 'Using live station data.';
+  request('What should we do next?',true);
 });
 stationCards({});reset();
 </script></body></html>

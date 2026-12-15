@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+from time import time_ns
 from urllib.parse import parse_qs,urlsplit
 from urllib.request import Request,urlopen
 from zoneinfo import ZoneInfo
@@ -36,8 +37,12 @@ def fetch(url):
         return body.decode('utf-8-sig')
 
 
-def sheet_tab(name):
-    reader=csv.DictReader(io.StringIO(fetch(SOURCES[name]),newline=''))
+def sheet_tab(name, *, fresh=False):
+    url=SOURCES[name]
+    if fresh:
+        # A new URL avoids reusing an older edge response. Google still controls republication.
+        url+=f"{'&' if '?' in url else '?'}bikeflow_read={time_ns()}"
+    reader=csv.DictReader(io.StringIO(fetch(url),newline=''))
     if not TABS[name].issubset(reader.fieldnames or ()):
         raise ValueError('Published CSV headers are missing or invalid')
     return [{k:(v or '').strip() for k,v in row.items() if k is not None} for row in reader]
@@ -62,10 +67,10 @@ def read_live():
         'station_id').items()}
 
 
-def sources():
+def sources(rehearsal=False):
     values,errors={},[]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        tasks={k:pool.submit(sheet_tab,k) for k in TABS}
+        tasks={k:pool.submit(sheet_tab,k,fresh=rehearsal and k=='STATIONS') for k in TABS}
         tasks['Smart Dublin']=pool.submit(read_live)
         for key,future in tasks.items():
             try:
@@ -151,18 +156,22 @@ def record(row,live,c,known,now,rehearsal):
         flags.append('Loading access lacks operational confirmation')
     effective=count
     limit=c['vehicle_capacity']
+    scenario=None
     if rehearsal:
+        scenario={'bikes_override':None,'move_limit_override':None}
         try:
             if row['rehearsal_bikes']:
                 if not live_ok:
                     raise ValueError('Bike override requires valid usable capacity')
                 b=whole(row['rehearsal_bikes'],'rehearsal_bikes',0,sum(count))
                 effective=(b,sum(count)-b)
+                scenario['bikes_override']=b
             if row['rehearsal_move_limit']:
                 limit=whole(row['rehearsal_move_limit'],'rehearsal_move_limit',0,limit)
+                scenario['move_limit_override']=limit
         except ValueError as error:
             flags.append(str(error))
-    return dict(observed=count,counts=effective,stamp=stamp,report_age=age,limit=limit,
+    return dict(observed=count,counts=effective,stamp=stamp,report_age=age,limit=limit,scenario=scenario,
                 sample_valid=live_ok,ready=not flags,customer_ready=live_ok,
                 pickup='no_pickup' not in rules,delivery='no_delivery' not in rules,
                 ages=(None,None),warnings=flags+(['No matching historical summary for this station']
@@ -171,7 +180,7 @@ def record(row,live,c,known,now,rehearsal):
 
 
 def answer(kind='dispatch',rehearsal=False,station='',now=None):
-    values,errors=sources()
+    values,errors=sources(rehearsal)
     now=now or datetime.now(timezone.utc)
     local=now.astimezone(DUBLIN)
     payload={'outcome':'Review required','time':local.isoformat(),'source':FEED,

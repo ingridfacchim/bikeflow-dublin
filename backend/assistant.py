@@ -86,6 +86,11 @@ def station_reference(question):
     return named|explicit
 
 
+def asks_station_status(question):
+    return bool(re.search(r'\b(status|level|condition|critical|stable|flagged)\b|\b(?:how is|how.s)\b.*\bdoing\b',question,re.I)
+                or re.match(r'^why\b.*\battention\b',question,re.I))
+
+
 def integer_setting(name, default, upper):
     try:
         return max(0, min(upper, int(os.environ.get(name, default))))
@@ -143,7 +148,7 @@ def question_kind(question, previous, station='', shortcut=''):
         focus=previous.get('focus','')
     if re.search(r'\b(weather|rainfall|caus\w*|who rented|ridership|rental history|revenue|repair\w*|salary|traffic forecast|2022|2023)\b',q):
         return 'unavailable',focus
-    if previous.get('kind') in STRATEGIC and re.search(r'\b(evidence|figures|denominators|basis|why|support)\b',q) and re.search(r'\b(that|this|it|recommendation|finding)\b',q):
+    if not refs and previous.get('kind') in STRATEGIC and re.search(r'\b(evidence|figures|denominators|basis|why|support)\b',q) and re.search(r'\b(that|this|it|recommendation|finding)\b',q):
         return previous['kind'],''
     strategic=bool(re.search(r'\b(invest\w*|expand\w*|expansion|add\w*|additional|more|capacity|upgrad\w*|improv\w*|hir(?:e|ing))\b',q))
     bikes=bool(re.search(r'\b(bikes?|bicycles?|fleet)\b',q))
@@ -183,6 +188,8 @@ def question_kind(question, previous, station='', shortcut=''):
         return 'risk' if 'risk' in q else 'history',focus
     if q=='what should we do next' or re.search(r'\b(should we (?:dispatch|move|transfer|rebalance)|how many bikes should we move|recommend (?:a |the )?(?:deployment|transfer|move)|where should we (?:move|redistribute))\b',q):
         return 'dispatch',focus
+    if focus and asks_station_status(q):
+        return 'availability',focus
     if focus and re.search(r'\b(bikes?|docks?|stations?|availability|attention)\b',q):
         return 'availability',focus
     if re.search(r'\b(bikes?|docks?|stations?|deployment|rebalancing|transfer|crew|shortages?|availability|attention|dispatch)\b',q):
@@ -197,6 +204,29 @@ def question_kind(question, previous, station='', shortcut=''):
 def time_band_label(band):
     hours=re.fullmatch(r'(\d{2})\D+(\d{2})',band)
     return f'{hours[1]}:00 to {hours[2]}:00' if hours else band
+
+
+def station_status(row, details, rehearsal):
+    name=row['name']
+    if not row['sample_valid'] or not row['customer_ready']:
+        return f'{name} needs a fresh, valid station report. Use the station report details to check what failed.'
+    if not row['ready']:
+        return f"{name} requires review. {row['warnings'][0]}."
+    states=[side['condition'] for side in details]
+    bikes,docks=row['counts']
+    evidence=f"{'Scenario counts' if rehearsal else 'The current report'}: {bikes} bikes and {docks} free docks."
+    if rehearsal and row['counts']!=row['observed']:
+        live_bikes,live_docks=row['observed']
+        evidence+=f' Reported counts: {live_bikes} bikes and {live_docks} free docks.'
+    critical=[unit for state,unit in zip(states,('bikes','free docks')) if state=='critical']
+    if critical:
+        reason=' and '.join('no '+unit for unit in critical)
+        return f'{name} is marked Critical because it has {reason}. {evidence}'
+    if any(state in ('high_risk','observe') for state in states):
+        low=[f'{count} {unit}' for state,count,unit in zip(states,(bikes,docks),('bikes','free docks'))
+             if state in ('high_risk','observe')]
+        return f"{name} needs attention because availability is low on {' and '.join(low)}. {evidence}"
+    return f'{name} is Stable because both counts are above the pilot’s watch level. {evidence}'
 
 
 def evidence_cards(result, focus, question, previous):
@@ -482,7 +512,7 @@ def reply(engine, request):
     result=engine(engine_kind,request.get('rehearsal') is True,focus)
     rows=result.get('stations',{})
     if request.get('auto_refresh') is True:
-        return {k:result[k] for k in ('stations','details','time','issues') if k in result} | {
+        return {k:result[k] for k in ('stations','details','time','issues','rehearsal') if k in result} | {
             'ai':{'state':'ready' if os.environ.get('GEMINI_API_KEY') else 'disabled'}}
     if rows and focus and focus not in rows:
         kind,focus='clarify',''
@@ -527,16 +557,10 @@ def reply(engine, request):
             cards=strategic_evidence(kind,scope,rows)
     elif kind=='availability':
         reply_key='nearby' if re.search(r'nearby|alternative',question,re.I) else 'attention' if 'attention' in question.casefold() else 'station'
-        if focus in rows and 'attention' in question.casefold() and question.casefold().lstrip().startswith('why'):
-            reasons=[]
-            for side,unit in zip(result['details'][focus],('bikes','free docks')):
-                if side['condition'] in ('critical','high_risk','observe'):
-                    reasons.append(f"{rows[focus]['counts'][0 if unit=='bikes' else 1]} {unit}")
-            statement=(f"{rows[focus]['name']} needs attention because it has "+' and '.join(reasons)+'.'
-                       if reasons else f"{rows[focus]['name']} has no shortage flagged in the current report."
-                       if rows[focus]['ready'] else f"{rows[focus]['name']} needs a fresh, valid station report.")
-            cards={'attention':statement}
-        cards={i:v for i,v in cards.items() if i==reply_key}
+        if focus in rows and reply_key!='nearby' and asks_station_status(question):
+            cards={'station':station_status(rows[focus],result['details'][focus],result['rehearsal'])}
+        else:
+            cards={i:v for i,v in cards.items() if i==reply_key}
     elif kind in OPERATIONS:
         cards={i:v for i,v in cards.items() if i in ('why','move','status')}
         if kind=='explain' and previous.get('kind') in OPERATIONS and previous.get('plan')!=plan:
