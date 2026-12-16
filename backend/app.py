@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from time import time_ns
 from urllib.parse import parse_qs,urlsplit
 from urllib.request import Request,urlopen
@@ -27,6 +28,10 @@ TABS={
     'CONTROLS':{'setting','value'},
     'ROUTES':set('pickup_id delivery_id travel_minutes verification_status evidence_url driving_metres pedestrian_metres route_basis'.split())
 }
+OBSERVATION_LOCK=Lock()
+LATEST_REPORTS={}
+REPORT_FIELDS=('num_bikes_available','num_docks_available','capacity',
+               'is_installed','is_renting','is_returning')
 
 
 def fetch(url):
@@ -76,7 +81,11 @@ def sources(rehearsal=False):
             try:
                 values[key]=future.result()
             except (OSError,ValueError,TypeError,KeyError) as error:
-                errors.append(f'{key}: {error}')
+                if key=='Smart Dublin':
+                    values[key]={}
+                    values['live_issue']='Smart Dublin could not be refreshed. Any previously retrieved readings are checked against the freshness limit.'
+                else:
+                    errors.append(f'{key}: {error}')
     return values,errors
 
 
@@ -112,6 +121,7 @@ def persistence(records,defaults,rehearsal,now):
                                  (sid,stamp)))
             if not past or not past[0][3]:
                 s['ready']=s['customer_ready']=False
+                s['sample_valid']=False
                 s['warnings'].append('Conflicting or ineligible observation at the same report timestamp')
                 continue
             age=[]
@@ -133,10 +143,14 @@ def record(row,live,c,known,now,rehearsal):
     live_ok=False
     if live:
         try:
-            count=tuple(whole(live.get(k),k) for k in ('num_bikes_available','num_docks_available'))
-            cap=whole(live.get('capacity'),'capacity',1)
             stamp=whole(live.get('last_reported'),'report timestamp',1,4_000_000_000)
             age=(now.timestamp()-stamp)/60
+            if live.get('conflicting_report'):
+                raise ValueError('Conflicting or invalid evidence for the latest station report')
+            count=tuple(whole(live.get(k),k) for k in ('num_bikes_available','num_docks_available'))
+            cap=whole(live.get('capacity'),'capacity',1)
+            if any(live.get(k) is False for k in ('is_installed','is_renting','is_returning')):
+                raise ValueError('Latest station report indicates a closure or service restriction')
             if not 0<=age<=c['freshness_minutes']:
                 raise ValueError('Station report is stale or future-dated')
             if sum(count)>cap or not all(live.get(k) is True for k in ('is_installed','is_renting','is_returning')):
@@ -179,6 +193,37 @@ def record(row,live,c,known,now,rehearsal):
                 access_status=row['access_status'])
 
 
+def latest_report(sid, incoming, now):
+    """Keep the freshest evidence, including reports that invalidate an earlier count."""
+    with OBSERVATION_LOCK:
+        stamp, prior = LATEST_REPORTS.get(sid, (0, None))
+        if incoming is None:
+            return prior, 'previously_retrieved' if prior else 'unavailable'
+        try:
+            reported=whole(incoming.get('last_reported'),'report timestamp',1,4_000_000_000)
+            if reported>now.timestamp():
+                raise ValueError('Future-dated report')
+        except ValueError:
+            # Keep the last known timestamp as a watermark. An older or equal
+            # report cannot clear the restriction from this invalid response.
+            if not stamp:
+                return incoming,'current_feed'
+            prior={'last_reported':stamp,'conflicting_report':True}
+            LATEST_REPORTS[sid]=(stamp,prior)
+            return prior,'current_feed'
+        if reported<stamp:
+            return prior,'previously_retrieved'
+        if reported==stamp and prior:
+            if prior.get('conflicting_report') or any(
+                    (type(prior.get(k)),prior.get(k))!=(type(incoming.get(k)),incoming.get(k))
+                    for k in REPORT_FIELDS):
+                prior={'last_reported':stamp,'conflicting_report':True}
+                LATEST_REPORTS[sid]=(stamp,prior)
+            return prior,'seen_again'
+        LATEST_REPORTS[sid]=(reported,incoming)
+        return incoming,'new_report'
+
+
 def answer(kind='dispatch',rehearsal=False,station='',now=None):
     values,errors=sources(rehearsal)
     now=now or datetime.now(timezone.utc)
@@ -202,7 +247,13 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         errors.append(str(error))
         payload['next_action']='Correct the listed configuration or saved data issue, then try again.'
         return payload
-    rows={sid:record(r,values['Smart Dublin'].get(sid),conf,known,now,rehearsal) for sid,r in stations.items()}
+    if values.get('live_issue'):
+        payload['live_issue']=values['live_issue']
+    rows={}
+    for sid,settings in stations.items():
+        report,provenance=latest_report(sid,values['Smart Dublin'].get(sid),now)
+        rows[sid]=record(settings,report,conf,known,now,rehearsal)
+        rows[sid]['report_source']=provenance
     try:
         persistence(rows,conf,rehearsal,now)
     except sqlite3.Error:
@@ -215,14 +266,16 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
     crew_available=conf['crew_status']=='available'
     planning=not scheduled_minutes or not crew_available
     constraints={}
-    move,details,blocked=evaluate(conf,rows,routes,risk,budget,constraints,planning=planning)
-    any_ready=any(r['ready'] for r in rows.values())
-    any_action=any(any(x.get('tier') is not None for x in d) for d in details.values())
+    focus=station if kind=='station' and station in rows else ''
+    move,details,blocked=evaluate(conf,rows,routes,risk,budget,constraints,planning=planning,focus=focus)
+    considered={focus:rows[focus]} if focus else rows
+    any_ready=any(r['ready'] for r in considered.values())
+    any_action=any(any(x.get('tier') is not None for x in details[sid]) for sid in considered)
     operational_review=conf['evaluation_mode']=='operational' and any(
-        r['access_status']!='verified' for r in rows.values())
+        r['access_status']!='verified' for r in considered.values())
     overrun=max(0,move['minutes']-scheduled_minutes) if move and scheduled_minutes else 0
     safety_review=blocked or not any_ready or operational_review or constraints.get('donor_protection') or any(
-        not row['ready'] for row in rows.values())
+        not row['ready'] for row in considered.values())
     outcome=('Planning recommendation' if move and planning else
              'Overrun approval required' if move and overrun else
              'Deployment recommended' if move else 'Review required' if safety_review else 'Hold')
@@ -233,7 +286,7 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
                                      'approval_required' if move else 'no_feasible_recommendation'),
                    intervention_justified=any_action,stations=rows,details=details,move=move)
     attention=[]
-    for sid,row in rows.items():
+    for sid,row in considered.items():
         concerns=[]
         for side,unit in enumerate(('bikes','free docks')):
             evidence=details[sid][side]
@@ -248,7 +301,7 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
     payload['attention']=attention
     if not move and not any_action:
         payload['hold_evidence']=list(dict.fromkeys(
-            side['reason'] for evidence in details.values() for side in evidence
+            side['reason'] for sid in considered for side in details[sid]
             if side['reason'].startswith(('Nearby availability','Check again once','A nearby station'))
         ))
     payload['ai_controls']={k:conf[k] for k in ('vehicle_capacity','crew_size','crew_status',
@@ -281,6 +334,8 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         a,b,n=move['pickup'],move['delivery'],move['bikes']
         move['after']={a:(rows[a]['counts'][0]-n,rows[a]['counts'][1]+n),
                        b:(rows[b]['counts'][0]+n,rows[b]['counts'][1]-n)}
+    elif focus and not rows[focus]['ready']:
+        payload['next_action']=f"Review the station evidence for {rows[focus]['name']} and refresh before considering a transfer."
     elif conf['max_stops']<2:
         payload['next_action']='A transfer needs two stops. Confirm the stop limit in Pilot controls.'
     elif 'minimum_minutes' in constraints:

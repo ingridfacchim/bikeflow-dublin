@@ -72,14 +72,16 @@ function overview(data = {}) {
   $('total-docks').textContent=fresh.length?fresh.reduce((sum,[,row])=>sum+row.observed[1],0):'?';
   $('total-attention').textContent=rows.length?attention.length+' / '+rows.length:'?';
   const complete=rows.length>0 && fresh.length===rows.length;
-  const coverage=complete?fresh.length+' stations reporting':rows.length
+  const reused=fresh.filter(([,row])=>row.report_source==='previously_retrieved').length;
+  const coverage=(complete?fresh.length+' stations reporting':rows.length
     ? 'Partial coverage \u00b7 '+fresh.length+' of '+rows.length+' stations fresh'
-    : monitoredCount?'Coverage unavailable ? '+monitoredCount+' stations monitored':'Coverage unavailable';
+    : monitoredCount?'Coverage unavailable ? '+monitoredCount+' stations monitored':'Coverage unavailable')+
+    (reused?' | '+reused+' previously retrieved':'');
   $('coverage-bikes').textContent=coverage;
   $('coverage-docks').textContent=coverage;
   $('coverage-attention').textContent=complete?(data.rehearsal?'Scenario shortages and reports to review':'Shortages and reports to review'):rows.length?'Includes stations that need a data check':'Station status unavailable';
-  $('source-indicator').dataset.state=complete?'live':rows.length&&fresh.length?'partial':'offline';
-  $('source-status').textContent=complete?'Live data available':rows.length&&fresh.length?'Live data partially available':'Live data unavailable';
+  $('source-indicator').dataset.state=complete&&!data.live_issue?'live':rows.length&&fresh.length?'partial':'offline';
+  $('source-status').textContent=data.live_issue?'Live feed refresh unavailable':complete?'Live data available':rows.length&&fresh.length?'Live data partially available':'Live data unavailable';
   $('source-time').textContent=data.time?'Last checked '+localTime(data.time).join(' ')+' Dublin time':'';
 }
 
@@ -127,7 +129,9 @@ function stationCards(data){
     if (Number.isFinite(row?.stamp)){
       const [date,time]=localTime(row.stamp*1000);
       report.append(element('span',date),element('span',time),
-        element('span',row.report_age>=0?'Updated '+row.report_age.toFixed(1)+' minutes ago':'Report age unavailable'));
+        element('span',Number.isFinite(row.report_age)&&row.report_age>=0
+          ?(row.report_source==='previously_retrieved'?'Previously retrieved | ':'')+row.report_age.toFixed(1)+' min old'
+          :'Report age unavailable'));
     } else report.append(element('span','Report unavailable'));
     card.append(top,metrics,bar);
     if(simulated && row){
@@ -207,6 +211,7 @@ function renderAnswer(bubble,data){
     const status=hypothetical?'Planning recommendation':data.outcome;
     const badge=element('strong',[data.rehearsal?'Scenario testing':'',status].filter(Boolean).join(' | '),'badge');
     badge.dataset.status=status;bubble.append(badge);
+    if(data.station_assessment) bubble.append(element('p',data.station_assessment));
     if(data.explanation_notice) bubble.append(element('p',data.explanation_notice));
     if(move){
       if(hypothetical) bubble.append(element('p','Loading access is unverified.','muted'));
@@ -224,6 +229,7 @@ function renderAnswer(bubble,data){
   } else bubble.append(element('p',answer));
   if (data.ai?.changes?.length) bubble.append(element('p',data.ai.changes.join(' ')));
   if(data.issues?.length) bubble.append(element('p',data.issues.join(' ')));
+  if(data.live_issue && (operational||data.view==='availability')) bubble.append(element('p',data.live_issue,'muted'));
   const evidence=[...(data.supporting||[])];
   if(operational&&move){
     evidence.push(move.travel_minutes.toFixed(1)+' min driving; '+move.preparation_handling_contingency_minutes.toFixed(1)+' min handling, preparation and checks.');

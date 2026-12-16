@@ -88,3 +88,18 @@ python analysis/build_shortage_runs.py PATH_TO_CLEANED_ARCHIVES from the
 repository root. The input folder must contain the three verified June
 cleaned archives named archive-2024-06.clean.csv.gz through
 archive-2026-06.clean.csv.gz. Keep these raw input files out of the deployment.
+
+## 16 December 2026 conversation retest
+
+Each relevant question refreshes the public feeds. The server can use the
+latest usable observation already retrieved in that process if the station
+is missing or its feed response is older. The configured freshness limit
+still applies to the actual report time. A newer closure, invalid status,
+or conflicting report blocks an earlier reading. The retained observation
+cache is empty after a restart.
+
+A targeted station request ranks the feasible transfers that address the
+named station's eligible shortage using the same scoring and safeguards as
+the network assessment. Follow-ups carry the prior assessment scope in a
+signed context token and use newly evaluated evidence. Approval remains
+with the Head of Operations.

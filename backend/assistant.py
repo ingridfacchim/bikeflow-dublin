@@ -16,7 +16,7 @@ from threading import BoundedSemaphore, Lock
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
-from app import read_csv
+from app import DUBLIN,read_csv
 
 MODEL = 'gemini-3.5-flash-lite'
 MAX_QUESTION = 400
@@ -117,6 +117,15 @@ def context_write(value):
     return raw+'.'+hmac.new(SIGNING_KEY,raw.encode(),hashlib.sha256).hexdigest()
 
 
+def is_refresh(question):
+    q=question.casefold().strip().rstrip('?! .')
+    return bool(re.fullmatch(
+        r'(?:(?:can|could|would) you |please )?'
+        r'(?:(?:recheck|refresh|double[- ]check|check again)(?: (?:it|that|now|the (?:reading|counts|data)))?'
+        r'|(?:check|refresh) (?:it|that|the (?:reading|counts|data)) again'
+        r'|(?:what|how) about now|and now|are you (?:sure|certain))(?: please)?',q))
+
+
 def question_kind(question, previous, station='', shortcut=''):
     q=question.casefold().strip().rstrip('?! .')
     if re.search(r'\b(official dublin bikes operator|head of operations|who makes the final decision|who (?:approves|decides)|final approval)\b',q):
@@ -128,7 +137,7 @@ def question_kind(question, previous, station='', shortcut=''):
         if kind in {'identity','governance','vehicle_controls','crew_controls'}:
             return kind,''
         if kind in OPERATIONS:
-            return 'explain',previous.get('focus','')
+            return ('station' if kind=='station' else 'explain'),previous.get('focus','')
         if kind in HISTORY|{'availability'}:
             return kind,previous.get('focus','')
         return 'clarify',''
@@ -138,8 +147,17 @@ def question_kind(question, previous, station='', shortcut=''):
     if len(refs)>1:
         return 'clarify',''
     focus=next(iter(refs),station if station.isdecimal() else '')
+    if is_refresh(q) or refs and re.match(r'^(?:(?:can|could|would) you |please )?(?:refresh|recheck|double[- ]check|check again)\b',q):
+        kind=previous.get('kind')
+        if focus:
+            return ('station' if kind in OPERATIONS else 'availability'),focus
+        if kind in OPERATIONS|HISTORY|{'availability'}:
+            return kind,previous.get('focus','')
+        return 'clarify',''
     if re.search(r'\bwhy\b.*\b(?:choose|chose|pick|picked|selected)\b',q):
-        return ('explain',previous.get('focus','')) if previous.get('kind') in OPERATIONS else ('clarify','')
+        if previous.get('kind') in OPERATIONS:
+            return ('station' if previous['kind']=='station' else 'explain'),previous.get('focus','')
+        return 'clarify',''
     reference=bool(re.search(r'\b(that station|this station|its|it there|there|nearby)\b',q))
     followup=reference or bool(re.match(r'^(why|what about|and|is there|how many bikes should we move|how long|what changed|again)\b',q))
     if reference and not focus and not previous.get('focus'):
@@ -166,8 +184,20 @@ def question_kind(question, previous, station='', shortcut=''):
         return ('combined_rank' if bikes==docks else 'dock_rank' if docks else 'bike_rank'),''
     if re.search(r'\b(what if|what-if|rehearsal)\b',q):
         return 'rehearsal',focus
+    operational_request=re.search(
+        r'\b(?:should|shall|could|can|do) (?:we|i)\b[^?]*\b(?:do|act|intervene|address|help|rebalance|redistribute|dispatch|move|transfer|send)\b'
+        r'|\b(?:action|intervention) (?:needed|required|recommended)\b'
+        r'|\b(?:needs?|require[sd]?) (?:an? )?(?:action|intervention|rebalancing|transfer)\b'
+        r'|\b(?:recommend\w*|advis\w*)\b.*\b(?:act\w*|mov\w*|interven\w*|transfer\w*|deployment|rebalanc\w*)\b'
+        r'|\bis (?:it|this|that) worth (?:a |an )?(?:mov\w*|transfer\w*|interven\w*|rebalanc\w*)\b',q)
+    if not focus and operational_request and re.search(r'\b(?:about it|about that|for it|there|do something|do anything)\b',q):
+        focus=previous.get('focus','')
+        if not focus:
+            return 'clarify',''
+    if focus and (operational_request or (q.startswith('what about ') and previous.get('kind') in OPERATIONS)):
+        return 'station',focus
     if re.search(r'\b(why|explain)\b',q) and re.search(r'\b(deployment|move|recommend\w*|prioriti\w*)\b',q):
-        return 'explain',focus
+        return ('station' if focus and (refs or previous.get('kind')=='station') else 'explain'),focus
     if not re.search(r'\b(historical|history|june|202[456]|move|transfer|dispatch)\b',q) and (
             re.search(r'\b(how many|available now|live availability|current availability|nearby|what changed)\b',q)
             or q=='which stations need attention' or (focus and q.startswith('why') and 'attention' in q)):
@@ -206,15 +236,28 @@ def time_band_label(band):
     return f'{hours[1]}:00 to {hours[2]}:00' if hours else band
 
 
+def report_timing(row):
+    if not row.get('sample_valid') or not row.get('customer_ready') or row.get('stamp') is None or row.get('report_age') is None:
+        return ''
+    label={
+        'new_report':'New report',
+        'seen_again':'Same report in the latest feed',
+        'previously_retrieved':'Previously retrieved report',
+        'current_feed':'Current feed report',
+    }.get(row.get('report_source'),'Station report')
+    stamp=datetime.fromtimestamp(row['stamp'],DUBLIN)
+    return f"{label} from {stamp.strftime('%d %b %Y at %H:%M:%S')} Dublin time ({row['report_age']:.1f} minutes old)."
+
+
 def station_status(row, details, rehearsal):
     name=row['name']
     if not row['sample_valid'] or not row['customer_ready']:
-        return f'{name} needs a fresh, valid station report. Use the station report details to check what failed.'
+        return f"{name} requires review. {row['warnings'][0]}."
     if not row['ready']:
         return f"{name} requires review. {row['warnings'][0]}."
     states=[side['condition'] for side in details]
     bikes,docks=row['counts']
-    evidence=f"{'Scenario counts' if rehearsal else 'The current report'}: {bikes} bikes and {docks} free docks."
+    evidence=f"{'Scenario counts' if rehearsal else 'Reported counts'}: {bikes} bikes and {docks} free docks."
     if rehearsal and row['counts']!=row['observed']:
         live_bikes,live_docks=row['observed']
         evidence+=f' Reported counts: {live_bikes} bikes and {live_docks} free docks.'
@@ -244,7 +287,7 @@ def evidence_cards(result, focus, question, previous):
                 b,d=row['counts']
                 cards['station']+=f' In this scenario, the simulated counts are {b} bikes and {d} free docks.'
         else:
-            cards['station']=f'{names(focus)} needs a fresh, valid station report.'
+            cards['station']=station_status(row,details.get(focus,()),result.get('rehearsal'))
         options=[]
         for side,unit in zip(details.get(focus,()),('bikes','free docks')):
             for item in side.get('nearby',[])+side.get('uncertain_nearby',[]):
@@ -512,17 +555,11 @@ def reply(engine, request):
     result=engine(engine_kind,request.get('rehearsal') is True,focus)
     rows=result.get('stations',{})
     if request.get('auto_refresh') is True:
-        return {k:result[k] for k in ('stations','details','time','issues','rehearsal') if k in result} | {
+        return {k:result[k] for k in ('stations','details','time','issues','live_issue','rehearsal') if k in result} | {
             'ai':{'state':'ready' if os.environ.get('GEMINI_API_KEY') else 'disabled'}}
     if rows and focus and focus not in rows:
         kind,focus='clarify',''
-    if not focus and kind in OPERATIONS|{'availability'}:
-        affected=[sid for sid,row in rows.items() if row['ready'] and any(
-            side.get('condition') in ('critical','high_risk') for side in result['details'][sid])]
-        if result.get('move') and kind in OPERATIONS:
-            focus=result['move']['delivery']
-        elif len(affected)==1:
-            focus=affected[0]
+    refresh=is_refresh(question)
     snapshot={sid:[r.get('observed'),r.get('counts'),r.get('sample_valid'),r.get('ready')]
               for sid,r in list(rows.items())[:12]}
     plan=[result['move'][k] for k in ('pickup','delivery','bikes')] if result.get('move') else None
@@ -548,7 +585,10 @@ def reply(engine, request):
         chosen,_=choose_cards(question,intents,{}, {},key)
         if len(chosen)==1 and chosen[0] in intents.keys() & STRATEGIC:
             kind=chosen[0]
-    cards=evidence_cards(result,focus,question,previous)
+    evidence_question=question
+    if refresh and kind=='availability' and previous.get('availability_mode')=='nearby':
+        evidence_question='nearby'
+    cards=evidence_cards(result,focus,evidence_question,previous)
     if kind in HISTORY:
         cards={i:v for i,v in cards.items() if i=='scope' or i.startswith(('history_','rank_','risk_','strategy_'))}
         if kind in STRATEGIC:
@@ -557,12 +597,20 @@ def reply(engine, request):
             cards=strategic_evidence(kind,scope,rows)
     elif kind=='availability':
         reply_key='nearby' if re.search(r'nearby|alternative',question,re.I) else 'attention' if 'attention' in question.casefold() else 'station'
-        if focus in rows and reply_key!='nearby' and asks_station_status(question):
+        if refresh and previous.get('kind')=='availability':
+            reply_key=previous.get('availability_mode',reply_key)
+        if focus in rows and reply_key!='nearby':
+            reply_key='station'
             cards={'station':station_status(rows[focus],result['details'][focus],result['rehearsal'])}
         else:
             cards={i:v for i,v in cards.items() if i==reply_key}
     elif kind in OPERATIONS:
         cards={i:v for i,v in cards.items() if i in ('why','move','status')}
+        if kind=='station' and focus in rows:
+            result['station_assessment']=station_status(rows[focus],result['details'][focus],result['rehearsal'])
+            if not result.get('move') and rows[focus]['ready'] and not result.get('intervention_justified'):
+                result['next_action']=f"Monitor {rows[focus]['name']} and reassess if bike or dock availability drops."
+                cards['status']=f"{result['outcome']}. {result['next_action']}"
         if kind=='explain' and previous.get('kind') in OPERATIONS and previous.get('plan')!=plan:
             cards={'finding':'Conditions changed since the previous recommendation. Review the current decision below.',**cards}
         if kind=='rehearsal' and not request.get('rehearsal'):
@@ -594,7 +642,9 @@ def reply(engine, request):
         if key and not result.get('issues'):
             _,state=choose_cards(question,{'management':answer},{'previous_topic':previous.get('kind')},{},key)
     elif kind=='clarify':
-        answer=('Which pilot station do you mean? Use its name or station ID.' if station_reference(question.casefold()) or re.search(r'\b(that station|this station|nearby|its)\b',question,re.I) else 'Could you clarify what you would like to know about BikeFlow, the pilot controls or station availability?')
+        answer=('Which station or recommendation would you like me to check again?' if refresh
+                else 'Which pilot station do you mean? Use its name or station ID.' if station_reference(question.casefold()) or re.search(r'\b(that station|this station|nearby|its)\b',question,re.I)
+                else 'Could you clarify what you would like to know about BikeFlow, the pilot controls or station availability?')
     elif result.get('issues') or not rows:
         answer='The current sources need review. Use the source messages below before making a decision.'
     elif kind=='unrelated':
@@ -612,12 +662,14 @@ def reply(engine, request):
         if not selected and not answer:
             answer='Use the decision and supporting evidence below for the current result.'
     # Do not let a general-scope turn erase a usable operational reference.
-    if kind in (KINDS|HISTORY|OPERATIONS|MANAGEMENT|{'availability'}) and rows:
+    if kind in (KINDS|HISTORY|OPERATIONS|MANAGEMENT|{'availability'}):
         turn=dict(at=time.time(),kind=kind,focus=focus,snapshot=snapshot,status=status,plan=plan)
         if kind in MANAGEMENT:
             turn['explanation']=answer
         if kind in STRATEGIC:
             turn['strategic_scope']=scope
+        if kind=='availability':
+            turn['availability_mode']=reply_key
         next_context=context_write(turn)
     else:
         next_context=request.get('context','') if previous else ''
@@ -627,8 +679,15 @@ def reply(engine, request):
     if kind in HISTORY and not cards and not result.get('issues'):
         answer='The verified historical summaries do not cover that comparison.'
     if kind=='availability' and not cards and not result.get('issues'):
-        answer=('No stations are flagged for attention in the current reports.' if 'attention' in question.casefold()
+        answer=('No stations are flagged for attention in the current reports.' if reply_key=='attention'
                 else 'Choose a pilot station for its latest counts.')
+    timing=report_timing(rows[focus]) if focus in rows and kind in OPERATIONS|{'availability'} else ''
+    if kind=='station' and result.get('station_assessment'):
+        result['station_assessment']=' '.join(filter(None,(result['station_assessment'],timing)))
+        answer=' '.join(filter(None,(result['station_assessment'],cards.get('move'),cards.get('why'),
+                                     *result.get('hold_evidence',()),result.get('next_action'))))
+    elif timing:
+        answer+=' '+timing
     operational=kind in OPERATIONS and not (kind=='rehearsal' and 'finding' in cards)
     if not operational:
         for field in ('move','next_action','crew_status','attention','hold_evidence','remaining_minutes','outcome','execution_status','intervention_justified'):

@@ -137,7 +137,7 @@ def driving(routes,src,dst,c):
     return (t,d) if t is not None and d is not None and t>0 and d>0 else None
 
 
-def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False):
+def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False, focus=''):
     """Stations carry effective inventory, observation ages, notes and eligibility."""
     details={}
     constraints=diagnostics if diagnostics is not None else {}
@@ -214,8 +214,10 @@ def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False):
                 if details[sid][side].get('tier') is not None]
         if not active:
             continue
+        relevant=not focus or any(sid==focus for _,sid,_ in active)
+        pair_constraints=constraints if relevant else {}
         if not (src['ready'] and dst['ready'] and src['pickup'] and dst['delivery']):
-            constraints['station_restriction']=True
+            pair_constraints['station_restriction']=True
             continue
         available=min(c['vehicle_capacity'],src['counts'][0]-floor,dst['counts'][1]-floor,
                       *(x['limit'] for x in (src,dst)))
@@ -223,14 +225,14 @@ def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False):
         useful=max(ceiling-stations[sid]['counts'][side] for _,sid,side in active)
         upper=min(available,useful)
         if upper<c['min_transfer']:
-            constraints['stock_or_capacity']=True
+            pair_constraints['stock_or_capacity']=True
         if upper<1:
             continue
         first=driving(routes,c['crew_start_station_id'],a,c)
         second=driving(routes,a,b,c)
         if first is None or second is None:
-            blocked=True
-            constraints['route']=True
+            blocked=blocked or relevant
+            pair_constraints['route']=True
             continue
         travel=first[0]+second[0]
         fixed=c['dispatch_preparation_min']+2*(c['parking_preparation_min']+c['final_checks_min'])+c['contingency_min']
@@ -263,12 +265,12 @@ def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False):
                 if r0 is not None and r1 is not None:
                     decrease+=r0-r1
             if unsafe:
-                constraints['donor_protection']=True
+                pair_constraints['donor_protection']=True
                 continue
             if duration>budget:
                 if not exceptional or qty==1:
-                    if duration<constraints.get('minimum_minutes',float('inf')):
-                        constraints.update(minimum_minutes=duration, minimum_bikes=qty)
+                    if duration<pair_constraints.get('minimum_minutes',float('inf')):
+                        pair_constraints.update(minimum_minutes=duration, minimum_bikes=qty)
                 continue
             exception_services={(sid,side) for _,sid,side in supported
                                 if details[sid][side]['exception_allowed']}
@@ -286,8 +288,11 @@ def evaluate(c,stations,routes,risk,budget,diagnostics=None, *, planning=False):
                                           preparation_handling_contingency_minutes=duration-travel,
                                           problems_addressed=len(supported),exception=exceptional,
                                           route_legs=[(c['crew_start_station_id'],a),(a,b)],
-                                          primary_tier=tier),exception_services))
+                                          primary_tier=tier),exception_services,
+                               {sid for _,sid,_ in supported}))
     options=[item for item in candidates if not item[1]['exception'] or item[2]-larger_safe_services]
+    if focus:
+        options=[item for item in options if focus in item[3]]
     if not options:
         return None,details,blocked
     selected=min(options,key=lambda item:item[0])
