@@ -15,16 +15,25 @@ Historical estimates inform priority and prevention. No missing observations
 are inferred. Scenario testing uses the existing two Sheet overrides and
 labels the result as simulated.
 
+For a confirmed critical shortage with a healthy nearby alternative, five
+minutes of observed persistence contributes to candidate ranking. A shorter
+or unknown duration leaves the shortage eligible for evaluation. The
+persistence requirements for preventive moves still apply.
+
 Evaluate beneficial transfers even outside operating hours and when the team
 is on break, off duty or already deployed. When a move is feasible, report
-the proposed stops, quantity, selection reason, constraints and expected
-counts. A planning recommendation identifies the execution restriction and
+the proposed stops, quantity, selection reason, constraints and estimated
+inventory immediately after transfer. This estimate applies the transfer to
+the current snapshot. Availability at arrival may differ. Hypothetical moves
+appear as planning recommendations and identify unverified loading access.
+A planning recommendation identifies the execution restriction and
 requires fresh counts and loading checks before requesting approval. Do not
 create overlapping assignments. An estimate extending beyond the pilot window
 requires explicit Head of Operations approval. Hold when there is no justified
 or feasible move. Use Review required when essential evidence or safety checks
 prevent a reliable recommendation. Loading permissions remain unverified
-where indicated.
+where indicated. An off-hours Hold directs the supervisor to monitor and
+reassess when the crew is next available within pilot hours.
 
 Management selected daily coverage from 09:00 to 17:00 Dublin time, using
 adjacent configurable windows 09:00–13:00 and 13:00–17:00. They are continuous

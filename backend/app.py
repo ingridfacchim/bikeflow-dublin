@@ -304,7 +304,9 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         payload['next_action']='Monitor these stations and refresh when their availability changes.'
 
     else:
-        payload['next_action']='Keep the crew available and check again when station availability drops.'
+        payload['next_action']=(
+            'Monitor station availability and reassess when the crew is next available within pilot hours.'
+            if planning else 'Keep the crew available and check again when station availability drops.')
     if not move and not crew_available:
         status=conf['crew_status'].replace('_',' ')
         payload['next_action']+=f' The crew is {status}.'

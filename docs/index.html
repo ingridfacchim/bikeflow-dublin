@@ -201,14 +201,19 @@ function renderAnswer(bubble,data){
   bubble.replaceChildren();
   const operational=data.view==='operational';
   const move=operational?data.move:null;
+  const hypothetical=move&&data.mode==='hypothetical';
   const answer=data.ai?.answer||'The available evidence does not establish an answer.';
   if (operational){
-    const badge=element('strong',[data.rehearsal?'Scenario testing':'',data.outcome].filter(Boolean).join(' | '),'badge');
-    badge.dataset.status=data.outcome;bubble.append(badge);
+    const status=hypothetical?'Planning recommendation':data.outcome;
+    const badge=element('strong',[data.rehearsal?'Scenario testing':'',status].filter(Boolean).join(' | '),'badge');
+    badge.dataset.status=status;bubble.append(badge);
     if(data.explanation_notice) bubble.append(element('p',data.explanation_notice));
     if(move){
+      if(hypothetical) bubble.append(element('p','Loading access is unverified.','muted'));
+      bubble.append(element('p','Estimated inventory immediately after transfer'));
       bubble.append(transferCard(data));
-      const schedule=move.overrun_minutes>0?' | '+move.overrun_minutes.toFixed(1)+' min overrun':data.planning_only?' | Planning only':'';
+      bubble.append(element('p','Uses the current snapshot. Availability at arrival may differ.','muted'));
+      const schedule=move.overrun_minutes>0?' | '+move.overrun_minutes.toFixed(1)+' min overrun':'';
       bubble.append(element('p',move.minutes.toFixed(1)+' min estimated'+schedule,'muted'));
       bubble.append(element('p',move.selection_reason||answer));
     }else{
