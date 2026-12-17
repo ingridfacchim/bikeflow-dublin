@@ -715,9 +715,15 @@ def current_risk(result, scope):
         return {'finding':f'The current band is {band}. The fitted profile describes a current starting count. '
                 'It cannot establish a live probability for another day type or time band, or isolate a historical year. '
                 'Ask for observed weekday and weekend shortage rates for a historical comparison.'}
-    lead=[f'One-hour historical shortage risk for the current band ({band}), using '
-          f'{"simulated starting counts" if result.get("rehearsal") else "eligible reported starting counts"}.']
+    title=f'One-hour historical shortage risk for the current band ({band})'
+    if not any(item['start_count'] is not None for item in result['risk_evidence']):
+        assessed={item['station'] for item in result['risk_evidence']}
+        location=rows[assessed.pop()]['name'] if len(assessed)==1 else 'the monitored stations'
+        return {'finding':f'{title}. No eligible starting count for {location}, so bike and dock shortage probabilities '
+                          'cannot be estimated for the current conditions. Refresh the station feed before using this assessment.'}
+    lead=[f'{title}, using {"simulated starting counts" if result.get("rehearsal") else "eligible reported starting counts"}.']
     evidence={}
+    any_supported=False
     def samples_label(item):
         windows,dates=item['samples'],item['dates']
         return f'{windows:,} matching window{"s" if windows!=1 else ""} on {dates} date{"s" if dates!=1 else ""}'
@@ -749,6 +755,7 @@ def current_risk(result, scope):
         if reasons['current']:
             summary.append(f'Already at zero: {", ".join(reasons["current"])}. Review the current shortage.')
         if valid:
+            any_supported=True
             maximum=max(item[0] for item in valid)
             leaders=[f'{name} ({basis})' for p,name,basis in valid if p==maximum]
             summary.append(f'Highest supported risk: {maximum:.1%} at {"; ".join(leaders)}.')
@@ -763,8 +770,11 @@ def current_risk(result, scope):
             else:
                 summary.append(f'Too few matching windows or dates at {", ".join(reasons["history"])}.')
         lead.append(' '.join(summary))
-    lead.append('The percentages show how often availability reached zero over the next hour in matching historical windows. '
-                'Use higher supported risk to prioritise monitoring and refresh counts before considering a move.')
+    if any_supported:
+        lead.append('The percentages show how often availability reached zero over the next hour in matching historical windows. '
+                    'Use higher supported risk to prioritise monitoring and refresh counts before considering a move.')
+    else:
+        lead.append('Monitor the reported conditions and reassess when the counts change.')
     return {'finding':' '.join(lead),**evidence}
 
 
