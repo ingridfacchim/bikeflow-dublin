@@ -371,9 +371,10 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         payload['selected_station']=station if station in stations else ''
         if station not in stations:
             payload['explanation']='Select a station in the current Sheet.'
-    elif kind in ('history','history_times'):
-        history=[r for r in read_csv('history.csv') if r['scope']=='available_june'
-                 and (r['time_band']=='all')==(kind=='history')
+    elif kind in ('history','history_times','history_compare'):
+        scope='common_june_1_16' if kind=='history_compare' else 'available_june'
+        history=[r for r in read_csv('history.csv') if r['scope']==scope
+                 and (r['time_band']=='all')==(kind!='history_times')
                  and (not station or r['station_id']==station)]
         payload['historical_reference']=history
         payload['explanation']='June 2024–2026. Compare rates and valid hours for each station and day type.'
@@ -402,10 +403,16 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
             payload['explanation']+=f'{group.title()}: {display}. '
         payload['explanation']+='The archived replay used its original coverage windows; these figures were not recalculated for the new schedule.'
     elif kind=='risk':
-        payload['historical_risk_groups']=[r for r in read_csv('risk.csv') if
-                                            (not station or r['station_id']==station) and r['day_type']==day
-                                            and int(r['band'])==local.hour//3]
-        payload['explanation']='One-hour risk for the current time band. Blank probabilities have insufficient evidence.'
+        payload['risk_scope']=dict(day=day,start=local.hour//3*3)
+        payload['risk_evidence']=[]
+        for sid,row in rows.items():
+            if station and sid!=station:
+                continue
+            for side in (0,1):
+                n=row['counts'][side] if row['sample_valid'] and row['customer_ready'] else None
+                probability,samples,dates=risk(sid,side,n) if n is not None else (None,0,0)
+                payload['risk_evidence'].append(dict(station=sid,side=side,start_count=n,
+                                                     probability=probability,samples=samples,dates=dates))
     elif kind!='dispatch':
         payload.update(outcome='Out of scope',move=None,
                        next_action='Choose a station, deployment, or historical question in the menu.',
