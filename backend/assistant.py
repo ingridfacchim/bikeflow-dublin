@@ -212,6 +212,9 @@ def question_kind(question, previous, station='', shortcut=''):
         return prior,focus or previous.get('focus','')
     if historical and re.search(r'\b(?:2022|2023)\b',q):
         return 'unavailable',focus
+    if re.search(r'\b(?:when|time of day|hours? of the day|time bands?)\b',q) and re.search(
+            r'\b(?:shortages?|stockouts?|run out|histor\w*)\b',q):
+        return 'history_times',focus
     if focus and re.search(r'\b(?:got|getting|become)\b.*\b(?:worse|deteriorat\w*)\b',q):
         return 'trend',focus
     action=bool(re.search(r'\b(?:recommend\w*|advi[cs]\w*|interven\w*|act(?:ion)?|dispatch|redistribut\w*|rebalanc\w*|transfer|move|send|do(?:ne|ing)?)\b',q))
