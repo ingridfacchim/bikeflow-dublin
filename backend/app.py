@@ -72,11 +72,14 @@ def read_live():
         'station_id').items()}
 
 
-def sources(rehearsal=False):
+def sources(rehearsal=False, snapshot=None):
     values,errors={},[]
     with ThreadPoolExecutor(max_workers=4) as pool:
         tasks={k:pool.submit(sheet_tab,k,fresh=rehearsal and k=='STATIONS') for k in TABS}
-        tasks['Smart Dublin']=pool.submit(read_live)
+        if snapshot is None:
+            tasks['Smart Dublin']=pool.submit(read_live)
+        else:
+            values['Smart Dublin']=snapshot['stations']
         for key,future in tasks.items():
             try:
                 values[key]=future.result()
@@ -224,13 +227,17 @@ def latest_report(sid, incoming, now):
         return incoming,'new_report'
 
 
-def answer(kind='dispatch',rehearsal=False,station='',now=None):
-    values,errors=sources(rehearsal)
-    now=now or datetime.now(timezone.utc)
+def answer(kind='dispatch',rehearsal=False,station='',now=None, *, demonstration=False):
+    snapshot=json.loads((ROOT/'demo-snapshot.json').read_text(encoding='utf-8-sig')) if demonstration else None
+    values,errors=sources(rehearsal,snapshot) if demonstration else sources(rehearsal)
+    now=datetime.fromisoformat(snapshot['captured_at']) if demonstration else now or datetime.now(timezone.utc)
     local=now.astimezone(DUBLIN)
     payload={'outcome':'Review required','time':local.isoformat(),'source':FEED,
              'sheet':SHEET,'issues':errors,'rehearsal':rehearsal,'question':kind,
              'human_approval_required':True}
+    if demonstration:
+        payload.update(demonstration=True,snapshot_at=local.isoformat(),
+                       snapshot_provenance=snapshot['provenance'],source=snapshot['provenance'])
     if errors:
         payload['next_action']='Check the listed data sources, then ask BikeFlow again.'
         return payload
@@ -251,13 +258,17 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
         payload['live_issue']=values['live_issue']
     rows={}
     for sid,settings in stations.items():
-        report,provenance=latest_report(sid,values['Smart Dublin'].get(sid),now)
+        incoming=values['Smart Dublin'].get(sid)
+        report,provenance=(incoming,'demonstration_snapshot') if demonstration else latest_report(sid,incoming,now)
         rows[sid]=record(settings,report,conf,known,now,rehearsal)
         rows[sid]['report_source']=provenance
-    try:
-        persistence(rows,conf,rehearsal,now)
-    except sqlite3.Error:
-        errors.append('Persistence store unavailable. No persistence has been inferred.')
+    if not demonstration:
+        try:
+            persistence(rows,conf,rehearsal,now)
+        except sqlite3.Error:
+            errors.append('Persistence store unavailable. No persistence has been inferred.')
+        if not payload.get('live_issue') and not any(row['sample_valid'] for row in rows.values()):
+            payload['live_issue']='Smart Dublin supplied no usable current reports for the six pilot stations.'
     day='weekend' if local.weekday()>=5 else 'weekday'
     def risk(sid,side,n):
         return profile.get((sid,side,day,local.hour//3,risk_bucket(n)),(None,0,0))
@@ -352,7 +363,9 @@ def answer(kind='dispatch',rehearsal=False,station='',now=None):
     elif constraints.get('stock_or_capacity'):
         payload['next_action']='No eligible pair can move enough bikes within the stock, dock and vehicle limits. Check again after counts change.'
     elif outcome=='Review required' or constraints.get('station_restriction'):
-        payload['next_action']='Check excluded stations for stale reports or restrictions shown in the station table, then refresh.'
+        payload['next_action']=('Wait for a fresh station report before considering a transfer. Historical comparisons are still available.'
+                                if payload.get('live_issue') and not any(row['sample_valid'] for row in rows.values())
+                                else 'Check the station cards for missing reports or restrictions, then refresh before deciding.')
     elif any_action:
         payload['next_action']='The available transfers did not meet the service improvement checks. Monitor the affected stations and refresh when counts change.'
     elif attention:

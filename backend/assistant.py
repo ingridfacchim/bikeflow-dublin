@@ -352,6 +352,20 @@ def time_band_label(band):
     return f'{hours[1]}:00 to {hours[2]}:00' if hours else band
 
 
+def archive_period(years, *, matched=False):
+    years=sorted(set(years))
+    if matched:
+        dates='1–16 June '+(' and '.join(years) if len(years)<=2 else ', '.join(years[:-1])+' and '+years[-1])
+        return f'Comparing equivalent dates ({dates}), so each period covers the same part of the month.' if len(years)>1 else (
+            f'The comparison uses 1–16 June {years[0]}, the same date range for each group.')
+    if len(years)==1:
+        return ('This uses the available observations from June 2026, the latest archive month used in this project.'
+                if years[0]=='2026' else f'This uses the available archive observations from June {years[0]}.')
+    return ('This compares the available observations from June 2026, the latest archive month used in this project, '
+            f'with the same month in {" and ".join(year for year in years if year!="2026")}.'
+            if '2026' in years else f'This compares the available observations from June {" and ".join(years)}.')
+
+
 def report_timing(row):
     if not row.get('sample_valid') or not row.get('customer_ready') or row.get('stamp') is None or row.get('report_age') is None:
         return ''
@@ -439,9 +453,12 @@ def evidence_cards(result, focus, question, previous):
         ranked=sorted(((-hits/valid,band,hits,valid) for band,(hits,valid) in bands.items() if valid))
         if ranked:
             _,band,hits,valid=ranked[0]
-            cards['history_peak']=(f"Shortages were most frequent from {time_band_label(band)} Dublin local time "
-                                   f"in the June samples: {100*hits/valid:.1f} per 100 valid station hours "
-                                   f"({hits} shortage readings across {valid:,} valid station hours).")
+            cards['history_peak']=(f"Shortages were most frequent from {time_band_label(band)} Dublin time. "
+                                   f"The number of bike and dock shortages was equivalent to {100*hits/valid:.1f}% of usable hourly observations. "
+                                   "Consider monitoring this window more closely.\n\n"
+                                   +archive_period([r['year'] for r in history]))
+            cards['history_peak_basis']=(f'{band}: {hits} zero-bike and zero-dock readings combined across {valid:,} valid station hours. '
+                                         'The calculation adds the two types of shortage. Hourly observations measure frequency, not duration or demand.')
     for i,r in enumerate(history[:36]):
         cards[f'history_{i}']=(f"June {r['year']}, {names(r['station_id'])}, {r['day_type']}, {time_band_label(r['time_band'])}: "
              f"{r['zero_bike_hours']} zero-bike hours and {r['zero_dock_hours']} zero-dock hours out of {r['valid_hours']} valid hours.")
@@ -634,15 +651,18 @@ def recurring_shortage(kind, question, stations):
     if not hits:
         finding=f'None of the compared stations recorded a {service} shortage in these samples.'
     elif len(leaders)>1:
-        finding=f"{', '.join(leaders)} tied at {100*rate:.1f} {service} shortage readings per 100 valid hours."
+        finding=f"{', '.join(leaders)} tied for the most frequent {service} shortages in the historical comparison."
     else:
-        lead=(f'{name} is the first station I would investigate for improvements. It' if kind=='capacity_rank' else name)
-        finding=f'{lead} had the highest observed {service} shortage rate: {100*rate:.1f} per 100 valid hours ({hits} across {valid} valid hours).'
-        if years>1:
-            finding+=f' Shortages appeared in {years} sampled years.'
+        lead=(f'{name} is the first station I would investigate for improvements.' if kind=='capacity_rank'
+              else f'{name} had the most frequent {service} shortages in the historical comparison.')
+        rate_text=(f'No bicycles were available in {100*rate:.1f}% of valid hourly observations.' if kind=='bike_rank'
+                   else f'No docking spaces were available in {100*rate:.1f}% of valid hourly observations.' if kind=='dock_rank'
+                   else f'The number of bike and dock shortages was equivalent to {100*rate:.1f}% of valid hourly observations.')
+        finding=f'{lead} {rate_text}'
 
     periods=', '.join(f'{y} {d}' for y,d in sorted(common))
     cards={'finding':finding,
+           'leader_basis':f'{name}: {hits} {service} shortage readings across {valid} valid hours; shortages appeared in {years} sampled years.',
            'scope':f'{len(stations)} pilot stations, Dublin-local hourly readings from 07:00 to 19:00, 1 to 16 June ({periods}). Valid coverage varies.',
            'persistence_method':'Runs count consecutive hourly checks. Normal readings, missing hours and day boundaries break a run. Conditions between checks are unknown.'}
     units=('bike','dock') if field is None else ('dock',) if kind=='dock_rank' else ('bike',)
@@ -651,7 +671,7 @@ def recurring_shortage(kind, question, stations):
         days,longest=persistence[unit]
         if longest>=2:
             label='no bikes' if unit=='bike' else 'no free docks'
-            cards['finding']+=f' It also recorded {label} on {days} sampled days, with up to {longest} consecutive hourly checks showing that shortage.'
+            cards['recurrence']=f'{name} recorded {label} on {days} sampled days, with up to {longest} consecutive hourly checks showing that shortage.'
     for i,(r,label,h,n,_,runs_by_unit) in enumerate(sorted(scores,key=lambda score:score[:5],reverse=True)):
         persistence_detail='; '.join(f'{unit} shortages on {days} sampled days, longest run {longest} hourly checks'
                                     for unit,(days,longest) in runs_by_unit.items() if unit in units)
@@ -662,8 +682,8 @@ def recurring_shortage(kind, question, stations):
 
 
 def strategic_evidence(kind, scope, stations):
-    limitation=('Availability counts measure service gaps. They cannot establish actual trip volumes. These observed shortages '
-                'do not show whether limited capacity or redistribution caused the problem, or whether permanent expansion or a larger fleet would solve it.')
+    limitation=('Use these past shortages to prioritise an investigation. Compare redistribution and customer usage before deciding on expansion. '
+                'The observations show how often availability ran out. They do not measure trips, shortage duration or current conditions.')
     if kind=='staff_investment':
         return {'finding':'Review staffing if recurring shortages persist after redistribution and the current crew cannot cover verified work.',
                 'limitation':'Station counts alone cannot justify hiring. Review crew workload, missed runs, handling times and vehicle capacity.'}
@@ -692,8 +712,14 @@ def strategic_evidence(kind, scope, stations):
         detail={f'trend_{i}':f'{name}, {unit} shortages: {100*a/b:.1f} per 100 valid hours ({a}/{b}) in {first}, and {100*c/d:.1f} ({c}/{d}) in {last}.'
                 for i,(_,name,unit,a,b,c,d) in enumerate(increases)}
         names=list(dict.fromkeys(row[1] for row in increases))
-        finding=('Observed rates rose for at least one service at '+', '.join(names)+'. '+detail['trend_0'] if names
-                 else 'No pilot station recorded a higher shortage rate in the latest comparable sample.')
+        if names:
+            _,name,unit,a,b,c,d=increases[0]
+            finding=(f'{name} had the largest rise in recorded {unit} shortages, from {100*a/b:.1f}% '
+                     f'of valid hourly observations in {first} to {100*c/d:.1f}% in {last}. '
+                     'Review what changed at this station before committing resources.')
+        else:
+            finding='No pilot station recorded a higher shortage rate in the latest comparable sample.'
+        finding+='\n\n'+archive_period((first,last),matched=True)
         return {'finding':finding,'scope':f'{len(stations)} stations, 1–16 June {first} and {last}, Dublin local, {day or "weekdays and weekends"}.',
                 'limitation':'This comparison shows a change between two sampled periods. Causes and a sustained trend cannot be established.',**detail}
     cards=recurring_shortage(kind,scope,stations)
@@ -703,7 +729,8 @@ def strategic_evidence(kind, scope, stations):
         cards.update({f'{unit}_{k}':v for unit,part in [('dock',dock),('bike',bike)] for k,v in part.items() if k.startswith('rank_')})
     if 'scope' in cards:
         periods=sorted(set(re.findall(r'\b202[456]\b',cards['scope'])))
-        cards['finding']+=' Based on comparable 1 to 16 June samples in '+', '.join(periods)+'.'
+        if periods:
+            cards['finding']+='\n\n'+archive_period(periods,matched=True)
     cards['limitation']=limitation
     return cards
 
@@ -718,13 +745,13 @@ def current_risk(result, scope):
         return {'finding':f'The current band is {band}. The fitted profile describes a current starting count. '
                 'It cannot establish a live probability for another day type or time band, or isolate a historical year. '
                 'Ask for observed weekday and weekend shortage rates for a historical comparison.'}
-    title=f'One-hour historical shortage risk for the current band ({band})'
+    title=f'One-hour shortage outlook ({"snapshot time" if result.get("demonstration") else "current time band"}: {band})'
     if not any(item['start_count'] is not None for item in result['risk_evidence']):
         assessed={item['station'] for item in result['risk_evidence']}
         location=rows[assessed.pop()]['name'] if len(assessed)==1 else 'the monitored stations'
-        return {'finding':f'{title}. No eligible starting count for {location}, so bike and dock shortage probabilities '
-                          'cannot be estimated for the current conditions. Refresh the station feed before using this assessment.'}
-    lead=[f'{title}, using {"simulated starting counts" if result.get("rehearsal") else "eligible reported starting counts"}.']
+        return {'finding':f'Current shortage risk is unavailable for {location} because there is no usable station report. '
+                          f'{title}. Check again when fresh reports return. Historical comparisons are still available.'}
+    lead=[f'{title}.']
     evidence={}
     any_supported=False
     def samples_label(item):
@@ -760,25 +787,26 @@ def current_risk(result, scope):
         if valid:
             any_supported=True
             maximum=max(item[0] for item in valid)
-            leaders=[f'{name} ({basis})' for p,name,basis in valid if p==maximum]
-            summary.append(f'Highest supported risk: {maximum:.1%} at {"; ".join(leaders)}.')
+            leaders=[name for p,name,_ in valid if p==maximum]
+            summary.append(f'Highest supported one-hour estimate: {maximum:.1%} at {", ".join(leaders)}.')
         elif not reasons['current']:
             summary.append('No supported estimate for the current conditions.')
         if reasons['live']:
             summary.append(f'No eligible starting count at {", ".join(reasons["live"])}.')
         if reasons['history']:
             if len(reasons['history'])==1 and len(result['risk_evidence'])<=2:
-                items=[item for item in result['risk_evidence'] if item['side']==side]
-                summary.append(f'The starting group has {samples_label(items[0])}.')
+                summary.append('Too few comparable past observations for a reliable estimate.')
             else:
                 summary.append(f'Too few matching windows or dates at {", ".join(reasons["history"])}.')
         lead.append(' '.join(summary))
     if any_supported:
-        lead.append('The percentages show how often availability reached zero over the next hour in matching historical windows. '
-                    'Use higher supported risk to prioritise monitoring and refresh counts before considering a move.')
+        lead.append('Use the highest supported risks to prioritise monitoring. The estimates use the twelve-month historical reference '
+                    'period (June 2025 to May 2026), looking at similar starting counts and times.')
     else:
         lead.append('Monitor the reported conditions and reassess when the counts change.')
-    return {'finding':' '.join(lead),**evidence}
+    return {'finding':'\n\n'.join(lead),
+            'risk_method':'The percentages show how often the count reached zero in the next hour in matching historical windows.',
+            **evidence}
 
 
 def historical_overview(result, scope, compare=False):
@@ -796,8 +824,8 @@ def historical_overview(result, scope, compare=False):
         return 'The verified June summaries have no comparable valid station hours for that scope.'
     names=result['stations']
     location=names[result['focus']]['name'] if result.get('focus') in names else 'the monitored stations'
-    years=', '.join(sorted({r['year'] for r in valid}))
-    opening=f'For {location}, using {"1 to 16 " if compare else "available "}June observations in {years}, Dublin local time:'
+    years={r['year'] for r in valid}
+    opening=f'Historical availability for {location}:'
     summaries=[]
     for day in ('weekday','weekend'):
         group=[r for r in valid if r['day_type']==day]
@@ -807,9 +835,10 @@ def historical_overview(result, scope, compare=False):
         rates=[]
         for unit in ('bike','dock'):
             hits=sum(int(r[f'zero_{unit}_hours']) for r in group)
-            rates.append(f'{100*hits/total:.1f} zero-{unit} readings per 100 valid hours ({hits:,}/{total:,})')
-        summaries.append(f'{day.title()}s: ' + ' and '.join(rates)+'.')
-    return ' '.join((opening,*summaries,'These are observed service gaps in the archive.'))
+            rates.append(f'{100*hits/total:.1f}% with no {"bikes" if unit=="bike" else "free docks"}')
+        summaries.append(f'{day.title()}s: ' + ' and '.join(rates)+' in valid hourly observations.')
+    return '\n\n'.join((opening,*summaries,archive_period(years,matched=compare),
+                        'Use the comparison to decide when to monitor availability more closely. It describes past station conditions.'))
 
 
 def reply(engine, request):
@@ -821,6 +850,9 @@ def reply(engine, request):
     if not isinstance(station,str) or len(station)>12 or not isinstance(shortcut,str):
         raise ValueError('Invalid question options.')
     previous=context_read(request.get('context',''))
+    demonstration=request.get('demonstration') is True
+    if bool(previous.get('demonstration'))!=demonstration:
+        previous={}
     key=os.environ.get('GEMINI_API_KEY')
     refresh=is_refresh(question)
     if request.get('auto_refresh') is True:
@@ -831,10 +863,12 @@ def reply(engine, request):
     scope=historical_scope(normalized,previous.get('historical_scope',{}),
                            kind==previous.get('kind') and carries_scope(normalized))
     engine_kind=kind if kind in KINDS else 'dispatch' if kind in OPERATIONS or kind=='availability' else 'unsupported'
-    result=engine(engine_kind,request.get('rehearsal') is True,focus)
+    args=(engine_kind,request.get('rehearsal') is True,focus)
+    result=engine(*args,demonstration=True) if demonstration else engine(*args)
     rows=result.get('stations',{})
     if request.get('auto_refresh') is True:
-        return {k:result[k] for k in ('stations','details','time','issues','live_issue','rehearsal') if k in result} | {
+        return {k:result[k] for k in ('stations','details','time','issues','live_issue','rehearsal',
+                                     'demonstration','snapshot_at','snapshot_provenance') if k in result} | {
             'ai':{'state':'ready' if os.environ.get('GEMINI_API_KEY') else 'disabled'}}
     if rows and focus and focus not in rows:
         kind,focus='clarify',''
@@ -950,7 +984,8 @@ def reply(engine, request):
             answer='Use the decision and supporting evidence below for the current result.'
     # Do not let a general-scope turn erase a usable operational reference.
     if kind in (KINDS|HISTORY|OPERATIONS|MANAGEMENT|{'availability'}):
-        turn=dict(at=time.time(),kind=kind,focus=focus,snapshot=snapshot,status=status,plan=plan)
+        turn=dict(at=time.time(),kind=kind,focus=focus,snapshot=snapshot,status=status,plan=plan,
+                  demonstration=demonstration)
         if kind in MANAGEMENT:
             turn['explanation']=answer
         if kind in HISTORY:
@@ -962,7 +997,7 @@ def reply(engine, request):
         next_context=request.get('context','') if previous else ''
     result.pop('ai_controls',None)
     if kind in STRATEGIC and 'limitation' in cards:
-        answer+=' '+cards['limitation']
+        answer+='\n\n'+cards['limitation']
     if kind in HISTORY and not cards and not result.get('issues'):
         answer='The verified historical summaries do not cover that comparison.'
     if kind=='availability' and not cards and not result.get('issues'):
@@ -990,6 +1025,11 @@ def reply(engine, request):
             result['explanation_notice']='This move addresses a priority shortage while protecting bikes and free docks at both stops.'
         else:
             result['explanation_notice']='No station was selected for a transfer. The current constraint is explained below.'
+    if demonstration:
+        answer='Demonstration only. This answer uses a recorded snapshot and is not live operational advice.\n\n'+answer
+        if operational:
+            result['execution_status']='demonstration_only'
+            result['next_action']='Compare the proposed outcome in Scenario testing. Do not dispatch based on this demonstration.'
     result.update(view='operational' if operational else 'historical' if kind in HISTORY else kind,
                   ai={'state':state,'answer':answer,'changes':changes[:2]},
                   supporting=list(cards.values()) if kind in HISTORY else [],focus=focus,context=next_context)

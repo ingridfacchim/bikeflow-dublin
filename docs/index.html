@@ -41,7 +41,7 @@ footer{padding:19px 0;color:var(--muted);font-size:12px}footer p+p{margin-top:5p
  <div class="session-tools"><span id="ai-status" class="muted" role="status">Connecting</span><button type="button" id="new-conversation">New Conversation</button></div><div id="chat" class="chat" role="log" aria-label="Conversation" aria-live="polite"></div>
  <div class="shortcuts" aria-label="Suggested questions"><button type="button" class="suggestion">What should we do next?</button><button type="button" class="suggestion">Which stations need attention?</button><button type="button" class="suggestion">Why was this deployment recommended?</button><button type="button" class="suggestion">When do shortages occur most frequently?</button><button type="button" class="suggestion">What can we learn from the historical data?</button></div>
  <form id="ask-form" class="ask-form"><input id="question" maxlength="400" list="question-list" aria-label="Ask BikeFlow" aria-describedby="question-help" placeholder="Ask about station availability or rebalancing" required><datalist id="question-list"><option value="What should we do next?"></option><option value="Which stations need attention?"></option><option value="Why was this deployment recommended?"></option><option value="When do shortages occur most frequently?"></option><option value="What can we learn from the historical data?"></option><option value="Why was this station prioritised?"></option><option value="How did June availability change?"></option><option value="When do June shortages occur?"></option><option value="What historical risk applies now?"></option><option value="What did the strategy comparison show?"></option><option value="Which stations had the most frequent shortages?"></option><option value="What does the evidence say about coverage?"></option></datalist><button id="submit" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-8-8 18-2-8zm8 2L21 3"/></svg> Send</button></form>
- <div class="controls"><span class="muted" id="question-help">Ask about the Dublin pilot. Keep personal information out of questions.</span><div class="scenario" id="scenario"><span class="switch"><input type="checkbox" role="switch" id="rehearsal" aria-labelledby="scenario-label" aria-describedby="scenario-help scenario-state"></span><label for="rehearsal" id="scenario-label">Scenario testing</label><span id="scenario-help" class="muted">Test hypothetical conditions using the Pilot Controls spreadsheet.</span><span id="scenario-state" class="scenario-state" role="status">Using live station data.</span></div></div>
+ <div class="controls"><span class="muted" id="question-help">Ask about the Dublin pilot. Keep personal information out of questions.</span><label for="data-mode">Data mode <select id="data-mode"><option value="live" selected>Live Mode</option><option value="demo">Demonstration Mode</option></select></label><div class="scenario" id="scenario"><span class="switch"><input type="checkbox" role="switch" id="rehearsal" aria-labelledby="scenario-label" aria-describedby="scenario-help scenario-state"></span><label for="rehearsal" id="scenario-label">Scenario testing</label><span id="scenario-help" class="muted">Test hypothetical conditions using the Pilot Controls spreadsheet.</span><span id="scenario-state" class="scenario-state" role="status">Using live station data.</span></div></div>
 </section>
 <section class="data-section" aria-labelledby="stations-title"><div class="section-head"><div class="section-title"><h2 id="stations-title">Pilot stations</h2></div></div><div id="station-grid" class="station-grid"></div></section>
 <section class="card data-section"><div class="section-head"><div class="section-title"><h2>Station map</h2></div></div><p id="map-note" class="map-note" hidden></p><div id="pilot-map" aria-label="Interactive map of pilot stations"></div></section>
@@ -80,9 +80,12 @@ function overview(data = {}) {
   $('coverage-bikes').textContent=coverage;
   $('coverage-docks').textContent=coverage;
   $('coverage-attention').textContent=complete?(data.rehearsal?'Scenario shortages and reports to review':'Shortages and reports to review'):rows.length?'Includes stations that need a data check':'Station status unavailable';
-  $('source-indicator').dataset.state=complete&&!data.live_issue?'live':rows.length&&fresh.length?'partial':'offline';
-  $('source-status').textContent=data.live_issue?'Live feed refresh unavailable':complete?'Live data available':rows.length&&fresh.length?'Live data partially available':'Live data unavailable';
-  $('source-time').textContent=data.time?'Last checked '+localTime(data.time).join(' ')+' Dublin time':'';
+  const demo=$('data-mode').value==='demo';
+  $('source-indicator').dataset.state=demo?'partial':complete&&!data.live_issue?'live':rows.length&&fresh.length?'partial':'offline';
+  $('source-status').textContent=demo?'Demonstration only · not live operational advice'
+    :data.live_issue?(fresh.length?'Live feed incomplete':'Live station data unavailable'):complete?'Live data available':rows.length&&fresh.length?'Live data partially available':'Live data unavailable';
+  $('source-time').textContent=demo?(data.snapshot_at?'Recorded snapshot '+localTime(data.snapshot_at).join(' ')+' Dublin time':'Waiting for recorded snapshot')
+    :data.time?'Last checked '+localTime(data.time).join(' ')+' Dublin time':'';
 }
 
 function element(tag,text,className){
@@ -130,7 +133,7 @@ function stationCards(data){
       const [date,time]=localTime(row.stamp*1000);
       report.append(element('span',date),element('span',time),
         element('span',Number.isFinite(row.report_age)&&row.report_age>=0
-          ?(row.report_source==='previously_retrieved'?'Previously retrieved | ':'')+row.report_age.toFixed(1)+' min old'
+          ?(row.report_source==='previously_retrieved'?'Previously retrieved | ':'')+row.report_age.toFixed(1)+' min old'+(data.demonstration?' at capture':'')
           :'Report age unavailable'));
     } else report.append(element('span','Report unavailable'));
     card.append(top,metrics,bar);
@@ -207,8 +210,9 @@ function renderAnswer(bubble,data){
   const move=operational?data.move:null;
   const hypothetical=move&&data.mode==='hypothetical';
   const answer=data.ai?.answer||'The available evidence does not establish an answer.';
+  if(data.demonstration) bubble.append(element('p','Recorded snapshot · '+localTime(data.snapshot_at).join(' ')+' Dublin time · Not live operational advice.','muted'));
   if (operational){
-    const status=hypothetical?'Planning recommendation':data.outcome;
+    const status=data.demonstration?(move?'Demonstration proposal':'Demonstration · '+data.outcome):hypothetical?'Planning recommendation':data.outcome;
     const badge=element('strong',[data.rehearsal?'Scenario testing':'',status].filter(Boolean).join(' | '),'badge');
     badge.dataset.status=status;bubble.append(badge);
     if(data.station_assessment) bubble.append(element('p',data.station_assessment));
@@ -217,7 +221,7 @@ function renderAnswer(bubble,data){
       if(hypothetical) bubble.append(element('p','Loading access is unverified.','muted'));
       bubble.append(element('p','Estimated inventory immediately after transfer'));
       bubble.append(transferCard(data));
-      bubble.append(element('p','Uses the current snapshot. Availability at arrival may differ.','muted'));
+      bubble.append(element('p',data.demonstration?'Uses the archived snapshot and any applied scenario values.':'Uses the current snapshot. Availability at arrival may differ.','muted'));
       const schedule=move.overrun_minutes>0?' | '+move.overrun_minutes.toFixed(1)+' min overrun':'';
       bubble.append(element('p',move.minutes.toFixed(1)+' min estimated'+schedule,'muted'));
       bubble.append(element('p',move.selection_reason||answer));
@@ -226,7 +230,7 @@ function renderAnswer(bubble,data){
       if (data.hold_evidence?.length) bubble.append(element('p',data.hold_evidence.join(' ')));
     }
     if(data.next_action) bubble.append(element('p',data.next_action));
-  } else bubble.append(element('p',answer));
+  } else for(const paragraph of answer.replace(/^Demonstration only\. This answer uses a recorded snapshot and is not live operational advice\.\n\n/,'').split(/\n\n+/)) bubble.append(element('p',paragraph));
   if (data.ai?.changes?.length) bubble.append(element('p',data.ai.changes.join(' ')));
   if(data.issues?.length) bubble.append(element('p',data.issues.join(' ')));
   if(data.live_issue && (operational||data.view==='availability')) bubble.append(element('p',data.live_issue,'muted'));
@@ -303,9 +307,10 @@ async function request(question,refresh=false){
     await waitForBackend(current.signal,bubble);
     const response=await fetch(apiBase+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:current.signal,
       body:JSON.stringify({question,shortcut:handlers.get(normalise(question))||'',
-        rehearsal:$('rehearsal').checked,context,auto_refresh:refresh})});
+        rehearsal:$('rehearsal').checked,demonstration:$('data-mode').value==='demo',context,auto_refresh:refresh})});
     const data=await response.json();
     if(!response.ok)throw Error(data.message||'Try again shortly.');
+    if($('data-mode').value==='demo'&&!data.demonstration)throw Error('The recorded demonstration is temporarily unavailable.');
     backendReadyAt=Date.now();
     if(controller!==current)return;
     updateDashboard(data);
@@ -334,12 +339,19 @@ function reset(){
 $('ask-form').addEventListener('submit',event=>{event.preventDefault();send($('question').value);});
 for(const button of document.querySelectorAll('.suggestion'))button.addEventListener('click',()=>send(button.textContent));
 $('new-conversation').addEventListener('click',reset);
+$('data-mode').addEventListener('change',()=>{
+  $('rehearsal').checked=false;
+  $('scenario').dataset.active=false;
+  $('scenario-state').textContent=$('data-mode').value==='demo'?'Using the recorded snapshot.':'Using live station data.';
+  updateDashboard({});
+  reset();
+});
 $('rehearsal').addEventListener('change',()=>{
   const active=$('rehearsal').checked;
   $('scenario').dataset.active=active;
   $('scenario-state').textContent=active
     ? 'Scenario testing active. Check the applied counts and move limits below. Sheet updates can take a few minutes.'
-    : 'Using live station data.';
+    : $('data-mode').value==='demo'?'Using the recorded snapshot.':'Using live station data.';
   request('What should we do next?',true);
 });
 stationCards({});reset();

@@ -1,0 +1,72 @@
+{
+  "captured_at": "2026-12-16T18:33:08.3859090+00:00",
+  "provenance": "FINAL-SUBMISSION/evidence/conversation-retest/T1.json#smart_dublin_before",
+  "stations": {
+    "117": {
+      "system_id": "dublin_bikes",
+      "station_id": "117",
+      "last_reported": 1797445742,
+      "num_bikes_available": 4,
+      "num_docks_available": 36,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 40
+    },
+    "56": {
+      "system_id": "dublin_bikes",
+      "station_id": "56",
+      "last_reported": 1797445547,
+      "num_bikes_available": 8,
+      "num_docks_available": 32,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 40
+    },
+    "58": {
+      "system_id": "dublin_bikes",
+      "station_id": "58",
+      "last_reported": 1797445771,
+      "num_bikes_available": 20,
+      "num_docks_available": 20,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 40
+    },
+    "69": {
+      "system_id": "dublin_bikes",
+      "station_id": "69",
+      "last_reported": 1797445959,
+      "num_bikes_available": 27,
+      "num_docks_available": 13,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 40
+    },
+    "90": {
+      "system_id": "dublin_bikes",
+      "station_id": "90",
+      "last_reported": 1797445774,
+      "num_bikes_available": 1,
+      "num_docks_available": 39,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 40
+    },
+    "91": {
+      "system_id": "dublin_bikes",
+      "station_id": "91",
+      "last_reported": 1797445941,
+      "num_bikes_available": 30,
+      "num_docks_available": 0,
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "capacity": 30
+    }
+  }
+}
